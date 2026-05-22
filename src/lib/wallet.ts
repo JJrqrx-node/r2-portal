@@ -12,6 +12,12 @@
 import {PrivateKey, key as keyUtils} from "@r-squared/rsquared-js";
 import {sha256} from "./hash";
 import {getAccount} from "./chain";
+import {
+    clearStoredWallet,
+    decryptStored,
+    encryptAndStore,
+    hasStoredWallet
+} from "./walletStorage";
 
 export type KeyRole = "active" | "owner" | "memo";
 
@@ -101,6 +107,9 @@ function emit() {
 
 // Wipe memory on lock. Replaces strings with zero-length to drop the original
 // payload from the JS string interning table on next GC.
+//
+// NOTE: This does NOT clear the encrypted blob on disk. The user can come
+// back later with their passphrase. Use signOut() to wipe persistence too.
 export function lock(): void {
     if (session) {
         try {
@@ -114,12 +123,21 @@ export function lock(): void {
     emit();
 }
 
+// Wipe BOTH the in-memory session and the encrypted blob on disk.
+export function signOut(): void {
+    clearStoredWallet();
+    lock();
+}
+
 // Try sequences 0..MAX-1 until we find one whose derived pubkey appears in
 // the on-chain account's active or owner authority. Returns the unlocked
 // session; nothing is persisted.
 const MAX_SEQ_TRIES = 20;
 
-export async function unlockWithBrainKey(
+// Core unlock helper — given a brain key, derive keys and verify against the
+// on-chain account. Used by both the fresh "sign in with brain key" flow and
+// the "decrypt stored wallet with passphrase" flow.
+async function buildSessionFromBrainKey(
     accountName: string,
     brainkey: string
 ): Promise<UnlockedSession> {
@@ -149,7 +167,7 @@ export async function unlockWithBrainKey(
         );
     }
 
-    session = {
+    const newSession: UnlockedSession = {
         name: trimmedName,
         accountId: matchedId,
         pubkeys: {
@@ -166,9 +184,39 @@ export async function unlockWithBrainKey(
 
     // Help GC drop the source strings.
     chosen = null;
+    return newSession;
+}
+
+// Public: paste a brain key, optionally save it encrypted with a passphrase
+// for next session.
+export async function unlockWithBrainKey(
+    accountName: string,
+    brainkey: string,
+    persistWithPassphrase?: string
+): Promise<UnlockedSession> {
+    const built = await buildSessionFromBrainKey(accountName, brainkey);
+    if (persistWithPassphrase) {
+        await encryptAndStore(built.name, brainkey.trim(), persistWithPassphrase);
+    }
+    session = built;
     emit();
     return session;
 }
+
+// Public: a stored encrypted blob exists on this device; decrypt and unlock.
+export async function unlockWithPassphrase(
+    passphrase: string
+): Promise<UnlockedSession> {
+    const {name, brainkey} = await decryptStored(passphrase);
+    const built = await buildSessionFromBrainKey(name, brainkey);
+    session = built;
+    emit();
+    return session;
+}
+
+// Re-export so the UI hook can ask "is there a saved wallet?" without
+// importing walletStorage directly.
+export {hasStoredWallet};
 
 // Sanity helper for the UI — verifies the derivation path is loadable.
 export function _selfTest(): boolean {

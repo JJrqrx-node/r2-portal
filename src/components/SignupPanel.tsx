@@ -43,6 +43,9 @@ export function SignupPanel({onDone}: SignupPanelProps) {
     const [wallet, setWallet] = useState<CreatedWallet | null>(null);
     const [saved, setSaved] = useState(false);
     const [unlocking, setUnlocking] = useState(false);
+    const [remember, setRemember] = useState(true);
+    const [passphrase, setPassphrase] = useState("");
+    const [passphrase2, setPassphrase2] = useState("");
 
     const onNameChange = (v: string) => {
         const lc = v.toLowerCase();
@@ -101,12 +104,28 @@ export function SignupPanel({onDone}: SignupPanelProps) {
 
     const finish = async () => {
         if (!wallet) return;
-        setUnlocking(true);
         setErr(null);
+        if (remember) {
+            if (passphrase.length < 8) {
+                setErr("Passphrase must be at least 8 characters");
+                return;
+            }
+            if (passphrase !== passphrase2) {
+                setErr("Passphrases do not match");
+                return;
+            }
+        }
+        setUnlocking(true);
         try {
-            await unlockWithBrainKey(wallet.name, wallet.keys.brainkey);
-            // Wipe brain key from local state on success.
+            await unlockWithBrainKey(
+                wallet.name,
+                wallet.keys.brainkey,
+                remember ? passphrase : undefined
+            );
+            // Wipe local state on success.
             setWallet(null);
+            setPassphrase("");
+            setPassphrase2("");
             onDone();
         } catch (e) {
             setErr(e instanceof Error ? e.message : "Could not sign in");
@@ -170,6 +189,41 @@ export function SignupPanel({onDone}: SignupPanelProps) {
                         be recovered.
                     </span>
                 </label>
+
+                <div className="border-t border-bg-border pt-3 mb-3 space-y-2">
+                    <label className="flex items-start gap-2 text-[11px] text-text-secondary cursor-pointer select-none">
+                        <input
+                            type="checkbox"
+                            checked={remember}
+                            onChange={e => setRemember(e.target.checked)}
+                            className="mt-0.5"
+                        />
+                        <span>
+                            Remember this wallet on this device (encrypted
+                            with a passphrase you choose)
+                        </span>
+                    </label>
+                    {remember && (
+                        <>
+                            <input
+                                type="password"
+                                autoComplete="new-password"
+                                value={passphrase}
+                                onChange={e => setPassphrase(e.target.value)}
+                                placeholder="passphrase (min 8 chars)"
+                                className="w-full bg-bg-base border border-bg-border rounded px-2 py-1.5 text-sm font-mono text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent-primary"
+                            />
+                            <input
+                                type="password"
+                                autoComplete="new-password"
+                                value={passphrase2}
+                                onChange={e => setPassphrase2(e.target.value)}
+                                placeholder="confirm passphrase"
+                                className="w-full bg-bg-base border border-bg-border rounded px-2 py-1.5 text-sm font-mono text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent-primary"
+                            />
+                        </>
+                    )}
+                </div>
 
                 <button
                     disabled={!saved || unlocking}
