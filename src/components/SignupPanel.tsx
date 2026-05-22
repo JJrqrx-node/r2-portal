@@ -9,7 +9,7 @@
 //      offer a .txt download, and require the user to tick
 //      "I have saved my brain key" before we let them in.
 
-import {useEffect, useRef, useState} from "react";
+import {useEffect, useState} from "react";
 import {
     buildBackupText,
     callFaucet,
@@ -20,7 +20,7 @@ import {
     waitForAccount,
     type DerivedKeys
 } from "../lib/signup";
-import {renderRecaptcha, type RecaptchaWidget} from "../lib/recaptcha";
+import {executeRecaptcha, loadRecaptcha} from "../lib/recaptcha";
 import {unlockWithBrainKey} from "../lib/wallet";
 
 type Step = "form" | "creating" | "reveal";
@@ -38,7 +38,6 @@ export function SignupPanel({onDone}: SignupPanelProps) {
     const [step, setStep] = useState<Step>("form");
     const [name, setName] = useState("");
     const [nameError, setNameError] = useState<string | null>(null);
-    const [recaptchaToken, setRecaptchaToken] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState<string | null>(null);
     const [progress, setProgress] = useState<string>("");
@@ -46,34 +45,13 @@ export function SignupPanel({onDone}: SignupPanelProps) {
     const [saved, setSaved] = useState(false);
     const [unlocking, setUnlocking] = useState(false);
 
-    const captchaRef = useRef<HTMLDivElement | null>(null);
-    const widgetRef = useRef<RecaptchaWidget | null>(null);
-
-    // Mount the reCAPTCHA widget on the form step.
+    // Pre-load the reCAPTCHA v3 script as soon as the form mounts so the
+    // click-to-submit feels instant.
     useEffect(() => {
         if (step !== "form") return;
-        if (!captchaRef.current) return;
-        if (widgetRef.current) return; // already rendered
-        let cancelled = false;
-        renderRecaptcha(
-            captchaRef.current,
-            token => {
-                if (!cancelled) setRecaptchaToken(token);
-            },
-            () => {
-                if (!cancelled) setRecaptchaToken(null);
-            }
-        )
-            .then(w => {
-                if (cancelled) return;
-                widgetRef.current = w;
-            })
-            .catch(e => {
-                if (!cancelled) setErr(e instanceof Error ? e.message : "captcha failed");
-            });
-        return () => {
-            cancelled = true;
-        };
+        loadRecaptcha().catch(e => {
+            setErr(e instanceof Error ? e.message : "captcha failed to load");
+        });
     }, [step]);
 
     const onNameChange = (v: string) => {
@@ -93,19 +71,21 @@ export function SignupPanel({onDone}: SignupPanelProps) {
             setNameError(nameErr);
             return;
         }
-        if (!recaptchaToken) {
-            setErr("Please complete the reCAPTCHA first");
-            return;
-        }
         setBusy(true);
         setStep("creating");
         try {
+            setProgress("Verifying you’re human…");
+            const token = await executeRecaptcha("CreateAccount");
+            if (!token) {
+                throw new Error("reCAPTCHA returned an empty token");
+            }
+
             setProgress("Generating brain key…");
             const brainkey = generateBrainKey();
             const keys = deriveFromBrainKey(brainkey);
 
             setProgress("Submitting to the R-Squared faucet…");
-            const result = await callFaucet(name, keys, recaptchaToken);
+            const result = await callFaucet(name, keys, token);
             if (!result.ok) {
                 throw new Error(result.error || "Faucet rejected the request");
             }
@@ -123,14 +103,6 @@ export function SignupPanel({onDone}: SignupPanelProps) {
         } catch (e) {
             setErr(e instanceof Error ? e.message : String(e));
             setStep("form");
-            // The recaptcha token is single-use — reset the widget so the
-            // user can solve it again.
-            setRecaptchaToken(null);
-            try {
-                widgetRef.current?.reset();
-            } catch {
-                // ignore
-            }
         } finally {
             setBusy(false);
             setProgress("");
@@ -261,7 +233,7 @@ export function SignupPanel({onDone}: SignupPanelProps) {
                         spellCheck={false}
                         value={name}
                         onChange={e => onNameChange(e.target.value)}
-                        placeholder="account name (e.g. josh-rqrx-1)"
+                        placeholder="account name (e.g. ec-wallet-1)"
                         className="w-full bg-bg-base border border-bg-border rounded px-2 py-1.5 text-sm font-mono text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent-primary"
                     />
                     {nameError && (
@@ -276,12 +248,8 @@ export function SignupPanel({onDone}: SignupPanelProps) {
                     )}
                 </div>
 
-                <div className="flex justify-center pt-1">
-                    <div ref={captchaRef} />
-                </div>
-
                 <button
-                    disabled={busy || !name || !!nameError || !recaptchaToken}
+                    disabled={busy || !name || !!nameError}
                     onClick={create}
                     className="w-full bg-accent-primary text-bg-base font-semibold py-1.5 rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed hover:bg-amber-400"
                 >
@@ -304,6 +272,9 @@ export function SignupPanel({onDone}: SignupPanelProps) {
                     Brain keys are never sent to us, never stored, and never
                     logged. If you lose your brain key, the account is
                     unrecoverable.
+                </div>
+                <div className="opacity-70 pt-1">
+                    This site is protected by Google reCAPTCHA.
                 </div>
             </div>
         </div>
