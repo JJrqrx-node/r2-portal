@@ -18,6 +18,12 @@ import {key as keyUtils} from "@r-squared/rsquared-js";
 import dictionary from "./dictionary_en.json";
 import {getAccount} from "./chain";
 
+// Eternal Capitol's own registrar endpoint. jj-r2 acts as the on-chain
+// registrar + lifetime referrer, so 80% of every cashback on this account's
+// future network fees flows back to us automatically.
+export const REGISTRAR_URL = "/api/register";
+
+// Kept for compatibility with any old code paths; no longer hit.
 export const FAUCET_URL = "https://reg.rsquared.digital/api/accounts";
 export const RECAPTCHA_SITE_KEY = "6LfPEjQqAAAAAMiW_7Dl4ZfGCVyMeIe5MIWME2FD";
 
@@ -77,19 +83,23 @@ export function deriveFromBrainKey(brainkey: string): DerivedKeys {
     const owner: any = utils.get_brainPrivateKey(norm, 0);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const active: any = utils.get_brainPrivateKey(norm, 0);
+    // The rsquared SDK hardcodes the "GPH" public-key prefix even though the
+    // R-Squared chain uses "RQRX". Both encode the same secp256k1 point, so
+    // we substring-swap before sending pubkeys to the chain.
+    const toRQRX = (pub: string) => "RQRX" + pub.slice(3);
     return {
         brainkey: norm,
         owner: {
             wif: owner.toWif(),
-            pub: owner.toPublicKey().toPublicKeyString()
+            pub: toRQRX(owner.toPublicKey().toPublicKeyString())
         },
         active: {
             wif: active.toWif(),
-            pub: active.toPublicKey().toPublicKeyString()
+            pub: toRQRX(active.toPublicKey().toPublicKeyString())
         },
         memo: {
             wif: active.toWif(),
-            pub: active.toPublicKey().toPublicKeyString()
+            pub: toRQRX(active.toPublicKey().toPublicKeyString())
         }
     };
 }
@@ -101,51 +111,44 @@ export interface FaucetResult {
     error?: string;
 }
 
-export async function callFaucet(
+// Call the Eternal Capitol registrar endpoint. Server-side it signs the
+// `account_create` op with our registrar WIF and broadcasts. Browser never
+// sees the WIF, the new account's WIF, or any signing material.
+export async function callRegistrar(
     accountName: string,
-    keys: DerivedKeys,
-    recaptchaToken: string
+    keys: DerivedKeys
 ): Promise<FaucetResult> {
-    if (!recaptchaToken) {
-        return {ok: false, error: "reCAPTCHA token is missing"};
-    }
-    const body = {
-        account: {
-            name: accountName,
-            owner_key: keys.owner.pub,
-            active_key: keys.active.pub,
-            memo_key: keys.memo.pub,
-            refcode: null,
-            referrer: null,
-            token: recaptchaToken
-        }
-    };
     let res: Response;
     try {
-        res = await fetch(FAUCET_URL, {
+        res = await fetch(REGISTRAR_URL, {
             method: "POST",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify(body)
+            body: JSON.stringify({
+                name: accountName,
+                owner_key: keys.owner.pub,
+                active_key: keys.active.pub,
+                memo_key: keys.memo.pub
+            })
         });
     } catch (e) {
         return {
             ok: false,
             error:
-                "Could not reach faucet: " +
+                "Could not reach registrar: " +
                 (e instanceof Error ? e.message : String(e))
         };
     }
-    if (res.ok) return {ok: true};
-    let msg = `Faucet returned HTTP ${res.status}`;
+    let data: {ok?: boolean; error?: string} = {};
     try {
-        const data = await res.json();
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const m = (data as any).message;
-        if (m) msg = Array.isArray(m) ? m.join("; ") : String(m);
+        data = await res.json();
     } catch {
-        // ignore
+        // ignore body parse errors
     }
-    return {ok: false, error: msg};
+    if (res.ok && data.ok) return {ok: true};
+    return {
+        ok: false,
+        error: data.error || `Registrar returned HTTP ${res.status}`
+    };
 }
 
 // Poll until the new account appears on chain.

@@ -9,10 +9,10 @@
 //      offer a .txt download, and require the user to tick
 //      "I have saved my brain key" before we let them in.
 
-import {useEffect, useState} from "react";
+import {useState} from "react";
 import {
     buildBackupText,
-    callFaucet,
+    callRegistrar,
     deriveFromBrainKey,
     downloadText,
     generateBrainKey,
@@ -20,7 +20,6 @@ import {
     waitForAccount,
     type DerivedKeys
 } from "../lib/signup";
-import {executeRecaptcha, loadRecaptcha} from "../lib/recaptcha";
 import {unlockWithBrainKey} from "../lib/wallet";
 
 type Step = "form" | "creating" | "reveal";
@@ -45,15 +44,6 @@ export function SignupPanel({onDone}: SignupPanelProps) {
     const [saved, setSaved] = useState(false);
     const [unlocking, setUnlocking] = useState(false);
 
-    // Pre-load the reCAPTCHA v3 script as soon as the form mounts so the
-    // click-to-submit feels instant.
-    useEffect(() => {
-        if (step !== "form") return;
-        loadRecaptcha().catch(e => {
-            setErr(e instanceof Error ? e.message : "captcha failed to load");
-        });
-    }, [step]);
-
     const onNameChange = (v: string) => {
         const lc = v.toLowerCase();
         setName(lc);
@@ -74,20 +64,14 @@ export function SignupPanel({onDone}: SignupPanelProps) {
         setBusy(true);
         setStep("creating");
         try {
-            setProgress("Verifying you’re human…");
-            const token = await executeRecaptcha("CreateAccount");
-            if (!token) {
-                throw new Error("reCAPTCHA returned an empty token");
-            }
-
             setProgress("Generating brain key…");
             const brainkey = generateBrainKey();
             const keys = deriveFromBrainKey(brainkey);
 
-            setProgress("Submitting to the R-Squared faucet…");
-            const result = await callFaucet(name, keys, token);
+            setProgress("Registering on chain…");
+            const result = await callRegistrar(name, keys);
             if (!result.ok) {
-                throw new Error(result.error || "Faucet rejected the request");
+                throw new Error(result.error || "Registrar rejected the request");
             }
 
             setProgress("Waiting for the chain to confirm your account…");
@@ -266,15 +250,13 @@ export function SignupPanel({onDone}: SignupPanelProps) {
             <div className="text-text-muted text-[10px] leading-relaxed pt-3 mt-3 border-t border-bg-border space-y-1">
                 <div>
                     A fresh 16-word brain key is generated inside your browser.
-                    The R-Squared faucet pays the on-chain registration fee.
+                    Eternal Capitol registers your account on the R-Squared
+                    network and covers the on-chain registration fee.
                 </div>
                 <div>
-                    Brain keys are never sent to us, never stored, and never
-                    logged. If you lose your brain key, the account is
-                    unrecoverable.
-                </div>
-                <div className="opacity-70 pt-1">
-                    This site is protected by Google reCAPTCHA.
+                    Brain keys never leave your browser. We do not store, log,
+                    sync, or transmit them. If you lose your brain key, the
+                    account is unrecoverable.
                 </div>
             </div>
         </div>
