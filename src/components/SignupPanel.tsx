@@ -154,7 +154,7 @@ export function SignupPanel({onDone}: SignupPanelProps) {
                         {wallet.name}
                     </span>{" "}
                     is live on chain. Below is the only thing that proves you
-                    own it. The Eternal Capitol Portal does not keep a copy.
+                    own it. This portal does not keep a copy.
                 </div>
 
                 <div className="bg-bg-base border border-bg-border rounded p-3 mb-3">
@@ -311,8 +311,8 @@ export function SignupPanel({onDone}: SignupPanelProps) {
             <div className="text-text-muted text-[10px] leading-relaxed pt-3 mt-3 border-t border-bg-border space-y-1">
                 <div>
                     A fresh 16-word brain key is generated inside your browser.
-                    Eternal Capitol registers your account on the R-Squared
-                    network and covers the on-chain registration fee.
+                    The portal registers your account on the R-Squared network
+                    and covers the on-chain registration fee.
                 </div>
                 <div>
                     Brain keys never leave your browser. We do not store, log,

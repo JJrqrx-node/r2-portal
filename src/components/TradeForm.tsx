@@ -16,6 +16,7 @@ import type {FullAccount} from "../lib/chain";
 import {createLimitOrder, toChainUnits, fromChainUnits} from "../lib/tx";
 import {getSession} from "../lib/wallet";
 import {fmtUSD, fmtAmount} from "../lib/format";
+import {computeFillForSize, isBookCrossed} from "../lib/fill";
 
 export interface TradeFormPrefill {
     side: "buy" | "sell";
@@ -40,6 +41,8 @@ function expirationIso(daysFromNow = 30): string {
     return d.toISOString().split(".")[0];
 }
 
+type Mode = "limit" | "bestfill";
+
 export function TradeForm({
     snapshot,
     accountData,
@@ -49,7 +52,8 @@ export function TradeForm({
     prefill
 }: Props) {
     const [side, setSide] = useState<Side>("buy");
-    const [usdPrice, setUsdPrice] = useState("");        // USD per RQRX
+    const [mode, setMode] = useState<Mode>("limit");
+    const [usdPrice, setUsdPrice] = useState("");        // USD per RQRX (limit mode)
     const [usdAmount, setUsdAmount] = useState("");      // USD total
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState<string | null>(null);
@@ -79,6 +83,39 @@ export function TradeForm({
         return new BigNumber(1).div(native).times(ethUsd);
     }, [snapshot, ethUsd, side]);
 
+    // ---- BEST FILL plan ----
+    // Walks the book to convert a USD amount into a fill plan with VWAP.
+    // The order is later sent as a limit at the WORST consumed level so the
+    // matching engine sweeps everything better. Returns null in limit mode
+    // or when the snapshot/inputs aren't ready.
+    const fillPlan = useMemo(() => {
+        if (mode !== "bestfill") return null;
+        if (!snapshot || ethUsd === null) return null;
+        const amt = new BigNumber(usdAmount || 0);
+        if (amt.lte(0)) return null;
+        const levels =
+            side === "buy" ? snapshot.book.asks : snapshot.book.bids;
+        if (!levels.length) return null;
+
+        // Initial RQRX size estimate from top-of-book USD price.
+        const topNative = new BigNumber(levels[0].price);
+        if (topNative.lte(0)) return null;
+        const topUsdPrice = new BigNumber(1).div(topNative).times(ethUsd);
+        if (topUsdPrice.lte(0)) return null;
+        let baseEst = amt.div(topUsdPrice);
+
+        // Two-pass refinement: walk once, then re-estimate base from VWAP.
+        let plan = computeFillForSize(levels, baseEst, ethUsd);
+        if (plan.vwapUsd && plan.vwapUsd.gt(0) && baseEst.gt(0)) {
+            const refinedBase = amt.div(plan.vwapUsd);
+            if (refinedBase.minus(baseEst).abs().div(baseEst).gt(0.01)) {
+                baseEst = refinedBase;
+                plan = computeFillForSize(levels, baseEst, ethUsd);
+            }
+        }
+        return plan;
+    }, [mode, side, snapshot, ethUsd, usdAmount]);
+
     useEffect(() => {
         if (defaultUsdPrice && !usdPrice) {
             setUsdPrice(defaultUsdPrice.toFixed(6));
@@ -87,10 +124,12 @@ export function TradeForm({
 
     // Order-book click prefill. Re-applies on every nonce change so the same
     // row can be clicked twice. Clears any prior error/success messages so the
-    // user sees a fresh form.
+    // user sees a fresh form. Switches to limit mode since the click is
+    // setting a specific price.
     useEffect(() => {
         if (!prefill) return;
         setSide(prefill.side);
+        setMode("limit");
         setUsdPrice(prefill.usdPrice);
         if (prefill.usdSize) setUsdAmount(prefill.usdSize);
         setErr(null);
@@ -121,8 +160,22 @@ export function TradeForm({
 
     const {base, quote} = snapshot;
 
-    const usdPriceBN = new BigNumber(usdPrice || 0);
     const usdAmountBN = new BigNumber(usdAmount || 0);
+    const crossed = isBookCrossed(snapshot.book.asks, snapshot.book.bids);
+
+    // Resolve the effective USD price for the order:
+    //   - limit mode: whatever the user typed
+    //   - bestfill mode: VWAP from the plan
+    const usdPriceBN =
+        mode === "bestfill"
+            ? fillPlan?.vwapUsd ?? new BigNumber(0)
+            : new BigNumber(usdPrice || 0);
+    // Worst level consumed — used as the limit price sent to the chain in
+    // bestfill mode so we sweep everything strictly better than it.
+    const worstFillUsdPrice =
+        mode === "bestfill" && fillPlan && fillPlan.levels.length
+            ? fillPlan.levels[fillPlan.levels.length - 1].usdPrice
+            : null;
 
     // Derive native values from USD inputs.
     //   nativePrice (RQRX/RQETH) = ethUsd / usdPrice
@@ -162,14 +215,22 @@ export function TradeForm({
         }
     }
 
+    // Bestfill must have a real plan with something fillable.
+    const bestfillReady =
+        mode === "bestfill" &&
+        !!fillPlan &&
+        fillPlan.baseFilled.gt(0) &&
+        !!worstFillUsdPrice &&
+        worstFillUsdPrice.gt(0);
+
     const canSubmit =
         !locked &&
-        accountData &&
-        usdPriceBN.gt(0) &&
+        !!accountData &&
+        !busy &&
         usdAmountBN.gt(0) &&
-        nativeRqrx.gt(0) &&
-        nativeRqeth.gt(0) &&
-        !busy;
+        (mode === "limit"
+            ? usdPriceBN.gt(0) && nativeRqrx.gt(0) && nativeRqeth.gt(0)
+            : bestfillReady);
 
     const submit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -183,12 +244,26 @@ export function TradeForm({
         }
         setBusy(true);
         try {
+            // In bestfill mode the on-chain order uses the WORST consumed
+            // price as the limit (so the engine sweeps everything better)
+            // and the actual filled base/quote sizes from the plan — NOT
+            // the user's USD amount, because if the book ran out we only
+            // place an order for what's truly fillable.
+            const orderNativeRqrx =
+                mode === "bestfill" && fillPlan
+                    ? fillPlan.baseFilled
+                    : nativeRqrx;
+            const orderNativeRqeth =
+                mode === "bestfill" && fillPlan
+                    ? fillPlan.quoteFilled
+                    : nativeRqeth;
+
             const amountChain = toChainUnits(
-                nativeRqrx.toFixed(base.precision),
+                orderNativeRqrx.toFixed(base.precision),
                 base.precision
             );
             const totalChain = toChainUnits(
-                nativeRqeth.toFixed(quote.precision),
+                orderNativeRqeth.toFixed(quote.precision),
                 quote.precision
             );
 
@@ -269,36 +344,89 @@ export function TradeForm({
             </div>
 
             <form onSubmit={submit} className="space-y-3">
-                <Field
-                    label="Price (USD per RQRX)"
-                    value={usdPrice}
-                    onChange={setUsdPrice}
-                    placeholder={defaultUsdPrice ? defaultUsdPrice.toFixed(6) : "0.0148"}
-                    prefix="$"
-                    sub={
-                        nativePrice.gt(0)
-                            ? `${fmtAmount(nativePrice.toFixed(4), 4)} ${base.symbol}/${quote.symbol}`
-                            : null
-                    }
-                    action={
-                        bestUsdPrice ? (
-                            <button
-                                type="button"
-                                onClick={() =>
-                                    setUsdPrice(bestUsdPrice.toFixed(8))
-                                }
-                                title={
-                                    side === "buy"
-                                        ? `Best ask: $${bestUsdPrice.toFixed(8)} (cheapest seller)`
-                                        : `Best bid: $${bestUsdPrice.toFixed(8)} (highest buyer)`
-                                }
-                                className="px-2 py-0.5 text-[10px] font-mono rounded text-accent-primary hover:bg-accent-primary/10 border border-accent-primary/40"
-                            >
-                                Best offer
-                            </button>
-                        ) : null
-                    }
-                />
+                {/* Mode toggle: Limit vs Best fill */}
+                <div className="flex items-center gap-1 bg-bg-base border border-bg-border rounded p-0.5">
+                    <button
+                        type="button"
+                        onClick={() => setMode("limit")}
+                        className={
+                            "flex-1 py-1 text-[11px] font-semibold rounded transition " +
+                            (mode === "limit"
+                                ? "bg-accent-primary/20 text-accent-primary"
+                                : "text-text-muted hover:text-text-primary")
+                        }
+                    >
+                        Limit
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setMode("bestfill")}
+                        className={
+                            "flex-1 py-1 text-[11px] font-semibold rounded transition " +
+                            (mode === "bestfill"
+                                ? "bg-accent-primary/20 text-accent-primary"
+                                : "text-text-muted hover:text-text-primary")
+                        }
+                        title="Walk the book and fill at the best available prices for your size"
+                    >
+                        Best fill for size
+                    </button>
+                </div>
+
+                {crossed && (
+                    <div className="rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200 leading-snug">
+                        Order book is crossed — the best bid is at or above the best ask. Trade carefully; the matching engine will execute against whichever side you take immediately.
+                    </div>
+                )}
+
+                {mode === "limit" ? (
+                    <Field
+                        label="Price (USD per RQRX)"
+                        value={usdPrice}
+                        onChange={setUsdPrice}
+                        placeholder={defaultUsdPrice ? defaultUsdPrice.toFixed(6) : "0.0148"}
+                        prefix="$"
+                        sub={
+                            nativePrice.gt(0)
+                                ? `${fmtAmount(nativePrice.toFixed(4), 4)} ${base.symbol}/${quote.symbol}`
+                                : null
+                        }
+                        action={
+                            bestUsdPrice ? (
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        setUsdPrice(bestUsdPrice.toFixed(8))
+                                    }
+                                    title={
+                                        side === "buy"
+                                            ? `Best ask: $${bestUsdPrice.toFixed(8)} (cheapest seller)`
+                                            : `Best bid: $${bestUsdPrice.toFixed(8)} (highest buyer)`
+                                    }
+                                    className="px-2 py-0.5 text-[10px] font-mono rounded text-accent-primary hover:bg-accent-primary/10 border border-accent-primary/40"
+                                >
+                                    Best offer
+                                </button>
+                            ) : null
+                        }
+                    />
+                ) : (
+                    <ReadonlyField
+                        label="VWAP (USD per RQRX)"
+                        value={
+                            fillPlan && fillPlan.vwapUsd && fillPlan.vwapUsd.gt(0)
+                                ? `$${fillPlan.vwapUsd.toFixed(8)}`
+                                : "—"
+                        }
+                        sub={
+                            fillPlan && fillPlan.levels.length
+                                ? `${fillPlan.levels.length} level${fillPlan.levels.length === 1 ? "" : "s"} consumed · worst $${worstFillUsdPrice ? worstFillUsdPrice.toFixed(8) : "—"}`
+                                : usdAmountBN.gt(0)
+                                  ? "No fills available on this side"
+                                  : "Enter an amount to preview the fill"
+                        }
+                    />
+                )}
                 <Field
                     label={side === "buy" ? "Amount to spend (USD)" : "Amount to sell (USD)"}
                     value={usdAmount}
@@ -306,11 +434,44 @@ export function TradeForm({
                     placeholder="100.00"
                     prefix="$"
                     sub={
-                        nativeRqrx.gt(0)
-                            ? `${fmtAmount(nativeRqrx.toFixed(2), 2)} ${base.symbol}`
-                            : null
+                        mode === "bestfill" && fillPlan && fillPlan.baseFilled.gt(0)
+                            ? `${fmtAmount(fillPlan.baseFilled.toFixed(2), 2)} ${base.symbol} fillable`
+                            : nativeRqrx.gt(0)
+                              ? `${fmtAmount(nativeRqrx.toFixed(2), 2)} ${base.symbol}`
+                              : null
                     }
                 />
+
+                {mode === "bestfill" && fillPlan && fillPlan.unfilledBase.gt(0) && (
+                    <div className="rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200 leading-snug">
+                        Book ran out of liquidity. Only {fmtAmount(fillPlan.baseFilled.toFixed(2), 2)} {base.symbol} of your requested size will fill. Your order will be placed for the fillable portion only.
+                    </div>
+                )}
+
+                {mode === "bestfill" && fillPlan && fillPlan.levels.length > 0 && (
+                    <div className="rounded bg-bg-base border border-bg-border">
+                        <div className="px-3 py-1.5 border-b border-bg-border text-[10px] uppercase tracking-wider text-text-muted">
+                            Fill breakdown
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 px-3 py-1 text-[10px] uppercase tracking-wider text-text-muted/70 border-b border-bg-border/60">
+                            <span>Price (USD)</span>
+                            <span className="text-right">{base.symbol}</span>
+                            <span className="text-right">USD value</span>
+                        </div>
+                        <div className="max-h-32 overflow-y-auto">
+                            {fillPlan.levels.map((lvl, i) => (
+                                <div
+                                    key={i}
+                                    className="grid grid-cols-3 gap-2 px-3 py-1 text-[11px] font-mono text-text-primary border-b border-bg-border/40 last:border-b-0"
+                                >
+                                    <span>${lvl.usdPrice.toFixed(8)}</span>
+                                    <span className="text-right">{fmtAmount(lvl.baseFilled.toFixed(2), 2)}</span>
+                                    <span className="text-right">{fmtUSD(lvl.usdValue)}</span>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
 
                 {availUsd && (
                     <div className="flex items-center justify-between -mt-1">
@@ -330,19 +491,36 @@ export function TradeForm({
                     </div>
                 )}
 
-                <div className="rounded bg-bg-base border border-bg-border px-3 py-2 text-xs space-y-1">
-                    <Row label="You'll spend" value={
-                        side === "buy"
-                            ? `${fmtAmount(nativeRqeth.toFixed(8), 8)} ${quote.symbol}`
-                            : `${fmtAmount(nativeRqrx.toFixed(2), 2)} ${base.symbol}`
-                    } />
-                    <Row label="You'll receive" value={
-                        side === "buy"
-                            ? `${fmtAmount(nativeRqrx.toFixed(2), 2)} ${base.symbol}`
-                            : `${fmtAmount(nativeRqeth.toFixed(8), 8)} ${quote.symbol}`
-                    } />
-                    <Row label="Total" value={fmtUSD(usdAmountBN)} accent />
-                </div>
+                {(() => {
+                    // Summary uses plan fills in bestfill mode, USD-derived values in limit mode.
+                    const summaryBase =
+                        mode === "bestfill" && fillPlan
+                            ? fillPlan.baseFilled
+                            : nativeRqrx;
+                    const summaryQuote =
+                        mode === "bestfill" && fillPlan
+                            ? fillPlan.quoteFilled
+                            : nativeRqeth;
+                    const summaryUsd =
+                        mode === "bestfill" && fillPlan
+                            ? fillPlan.usdTotal
+                            : usdAmountBN;
+                    return (
+                        <div className="rounded bg-bg-base border border-bg-border px-3 py-2 text-xs space-y-1">
+                            <Row label="You'll spend" value={
+                                side === "buy"
+                                    ? `${fmtAmount(summaryQuote.toFixed(8), 8)} ${quote.symbol}`
+                                    : `${fmtAmount(summaryBase.toFixed(2), 2)} ${base.symbol}`
+                            } />
+                            <Row label="You'll receive" value={
+                                side === "buy"
+                                    ? `${fmtAmount(summaryBase.toFixed(2), 2)} ${base.symbol}`
+                                    : `${fmtAmount(summaryQuote.toFixed(8), 8)} ${quote.symbol}`
+                            } />
+                            <Row label="Total" value={fmtUSD(summaryUsd)} accent />
+                        </div>
+                    );
+                })()}
 
                 <button
                     type="submit"
@@ -427,6 +605,34 @@ function Field({
                         (prefix ? "pl-6 pr-2" : "px-2")
                     }
                 />
+            </div>
+        </div>
+    );
+}
+
+function ReadonlyField({
+    label,
+    value,
+    sub
+}: {
+    label: string;
+    value: string;
+    sub?: string | null;
+}) {
+    return (
+        <div>
+            <div className="flex items-center justify-between gap-2">
+                <label className="text-text-muted text-[10px] uppercase tracking-wider">
+                    {label}
+                </label>
+                {sub && (
+                    <span className="text-text-muted text-[10px] font-mono">
+                        {sub}
+                    </span>
+                )}
+            </div>
+            <div className="mt-1 w-full bg-bg-base border border-bg-border rounded py-1.5 px-2 text-sm font-mono text-text-primary">
+                {value}
             </div>
         </div>
     );
