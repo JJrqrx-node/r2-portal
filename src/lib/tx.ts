@@ -1,6 +1,7 @@
 // Transaction building, signing, broadcasting.
 
 import {PrivateKey, TransactionBuilder} from "@r-squared/rsquared-js";
+import {getAccount} from "./chain";
 
 export interface LimitOrderParams {
     sellerAccountId: string;          // "1.2.x"
@@ -77,4 +78,46 @@ export function fromChainUnits(amount: string, precision: number): string {
         return "0." + "0".repeat(precision - s.length) + s;
     }
     return s.slice(0, s.length - precision) + "." + s.slice(s.length - precision);
+}
+
+// --- Transfer -------------------------------------------------------------
+
+export interface TransferParams {
+    fromAccountId: string; // "1.2.x"
+    toAccountName: string; // resolved on chain to id
+    amount: {asset_id: string; amount: string}; // chain units
+    feeAssetId: string;
+    activeWif: string;
+}
+
+export interface TransferResult {
+    txId: string | null;
+    toAccountId: string;
+}
+
+// Send a `transfer` op. No memo for v1 — we can layer memos in once we add
+// the memo-key encryption path. The active WIF signs.
+export async function transfer(p: TransferParams): Promise<TransferResult> {
+    const toAcc = await getAccount(p.toAccountName);
+    if (!toAcc || !toAcc.id) {
+        throw new Error(`Recipient account '${p.toAccountName}' not found on chain`);
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const tr: any = new TransactionBuilder();
+    tr.add_type_operation("transfer", {
+        fee: {amount: 0, asset_id: p.feeAssetId},
+        from: p.fromAccountId,
+        to: toAcc.id,
+        amount: p.amount,
+        extensions: []
+    });
+    await tr.set_required_fees();
+    await tr.update_head_block();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const priv: any = PrivateKey.fromWif(p.activeWif);
+    tr.add_signer(priv, priv.toPublicKey().toPublicKeyString());
+    const result = await tr.broadcast();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const txId = Array.isArray(result) ? (result[0] as any)?.id : (result as any)?.id;
+    return {txId: txId || null, toAccountId: toAcc.id};
 }

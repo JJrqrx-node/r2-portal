@@ -16,6 +16,7 @@ import {OpenOrdersPanel} from "./components/OpenOrdersPanel";
 import {TradeForm} from "./components/TradeForm";
 import {SettingsPanel} from "./components/SettingsPanel";
 import {BridgePanel} from "./components/BridgePanel";
+import {WalletPanel} from "./components/WalletPanel";
 import {useEthPrice} from "./hooks/useEthPrice";
 import {useMarket} from "./hooks/useMarket";
 import {useWallet} from "./hooks/useWallet";
@@ -29,6 +30,7 @@ export default function App() {
 
     const [showSettings, setShowSettings] = useState(false);
     const [showBridge, setShowBridge] = useState(false);
+    const [activeTab, setActiveTab] = useState<"wallet" | "trade">("wallet");
 
     const locked = !session;
 
@@ -50,9 +52,26 @@ export default function App() {
                         </div>
                     </div>
                     <nav className="flex items-center gap-2 text-sm">
-                        <span className="text-text-primary border-b-2 border-accent-primary pb-3 -mb-3 px-2">
+                        <button
+                            onClick={() => setActiveTab("wallet")}
+                            className={
+                                activeTab === "wallet"
+                                    ? "text-text-primary border-b-2 border-accent-primary pb-3 -mb-3 px-2"
+                                    : "text-text-muted hover:text-text-primary px-2"
+                            }
+                        >
+                            Wallet
+                        </button>
+                        <button
+                            onClick={() => setActiveTab("trade")}
+                            className={
+                                activeTab === "trade"
+                                    ? "text-text-primary border-b-2 border-accent-primary pb-3 -mb-3 px-2"
+                                    : "text-text-muted hover:text-text-primary px-2"
+                            }
+                        >
                             Trade
-                        </span>
+                        </button>
                         <button
                             onClick={() => setShowBridge(true)}
                             className="text-text-muted hover:text-text-primary px-2"
@@ -70,44 +89,60 @@ export default function App() {
                 </div>
             </header>
 
-            <MarketHeader snapshot={snapshot} ethUsd={ethUsd} />
+            {activeTab === "trade" && (
+                <MarketHeader snapshot={snapshot} ethUsd={ethUsd} />
+            )}
 
-            <main className="flex-1 px-6 py-6 grid gap-4 grid-cols-1 xl:grid-cols-[300px_1fr_360px]">
-                <div className="flex flex-col gap-4 order-2 xl:order-1">
-                    <LoginPanel />
-                    <BalancesPanel
-                        accountData={accountData}
-                        snapshot={snapshot}
-                        ethUsd={ethUsd}
-                        locked={locked}
-                    />
-                    <OpenOrdersPanel
-                        accountData={accountData}
-                        snapshot={snapshot}
-                        ethUsd={ethUsd}
-                        locked={locked}
-                    />
-                </div>
+            {activeTab === "wallet" ? (
+                <main className="flex-1 px-6 py-6">
+                    <div className="max-w-6xl mx-auto flex flex-col gap-4">
+                        <LoginPanel />
+                        <WalletPanel
+                            accountData={accountData}
+                            snapshot={snapshot}
+                            ethUsd={ethUsd}
+                            locked={locked}
+                        />
+                    </div>
+                </main>
+            ) : (
+                <main className="flex-1 px-6 py-6 grid gap-4 grid-cols-1 xl:grid-cols-[300px_1fr_360px]">
+                    <div className="flex flex-col gap-4 order-2 xl:order-1">
+                        <LoginPanel />
+                        <BalancesPanel
+                            accountData={accountData}
+                            snapshot={snapshot}
+                            ethUsd={ethUsd}
+                            locked={locked}
+                        />
+                        <OpenOrdersPanel
+                            accountData={accountData}
+                            snapshot={snapshot}
+                            ethUsd={ethUsd}
+                            locked={locked}
+                        />
+                    </div>
 
-                <div className="flex flex-col gap-4 order-1 xl:order-2 min-w-0">
-                    <CandleChart
-                        base={snapshot?.base ?? null}
-                        quote={snapshot?.quote ?? null}
-                        ethUsd={ethUsd}
-                    />
-                    <TradeForm
-                        snapshot={snapshot}
-                        accountData={accountData}
-                        ethUsd={ethUsd}
-                        locked={locked}
-                    />
-                </div>
+                    <div className="flex flex-col gap-4 order-1 xl:order-2 min-w-0">
+                        <CandleChart
+                            base={snapshot?.base ?? null}
+                            quote={snapshot?.quote ?? null}
+                            ethUsd={ethUsd}
+                        />
+                        <TradeForm
+                            snapshot={snapshot}
+                            accountData={accountData}
+                            ethUsd={ethUsd}
+                            locked={locked}
+                        />
+                    </div>
 
-                <div className="flex flex-col gap-4 order-3">
-                    <OrderBook snapshot={snapshot} ethUsd={ethUsd} />
-                    <TradesPanel snapshot={snapshot} ethUsd={ethUsd} />
-                </div>
-            </main>
+                    <div className="flex flex-col gap-4 order-3">
+                        <OrderBook snapshot={snapshot} ethUsd={ethUsd} />
+                        <TradesPanel snapshot={snapshot} ethUsd={ethUsd} />
+                    </div>
+                </main>
+            )}
 
             {error && (
                 <div className="px-6 py-2 bg-accent-ask/10 border-t border-accent-ask/30 text-accent-ask text-sm font-mono">

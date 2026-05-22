@@ -80,6 +80,19 @@ export async function getAssetById(id: string): Promise<AssetInfo | null> {
     return {id: a.id, symbol: a.symbol, precision: a.precision};
 }
 
+// Batch lookup of multiple assets by id. Returns a map for convenience.
+export async function getAssetsByIds(ids: string[]): Promise<Record<string, AssetInfo>> {
+    if (!ids.length) return {};
+    const objs = await dbApi().exec("get_objects", [ids]);
+    const out: Record<string, AssetInfo> = {};
+    for (const a of objs || []) {
+        if (a && a.id) {
+            out[a.id] = {id: a.id, symbol: a.symbol, precision: a.precision};
+        }
+    }
+    return out;
+}
+
 // --- Market data ----------------------------------------------------------
 
 export interface Ticker {
