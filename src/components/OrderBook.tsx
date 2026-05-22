@@ -30,8 +30,17 @@ export function OrderBook({snapshot, ethUsd, onFill}: Props) {
     }
 
     const {book, base, quote} = snapshot;
-    const asks = [...book.asks].reverse();
-    const bids = book.bids;
+    // R-Squared book semantics (verified against live fills):
+    //   - book.bids[] = SELLERS of RQRX (the conventional ASK side)
+    //   - book.asks[] = BUYERS  of RQRX (the conventional BID side)
+    // We label UI rows by their conventional meaning so users see
+    // "Best Ask" = cheapest seller and "Best Bid" = highest buyer.
+    //
+    // uiAsks (sellers) are sorted cheapest-USD first in book.bids; we
+    // reverse to put cheapest at the BOTTOM of the ask ladder (closest to
+    // the spread row), which is conventional rendering.
+    const uiAsks = [...book.bids].reverse();
+    const uiBids = book.asks;
 
     type Row = {
         price: BigNumber;           // native: RQRX per RQETH
@@ -42,7 +51,7 @@ export function OrderBook({snapshot, ethUsd, onFill}: Props) {
         cumUsd: BigNumber | null;   // running sum of usdSize from best level
     };
 
-    function build(levels: typeof bids, fromBestAtIndex0: boolean): Row[] {
+    function build(levels: typeof uiBids, fromBestAtIndex0: boolean): Row[] {
         const ordered = fromBestAtIndex0 ? levels : [...levels].reverse();
         let cum = new BigNumber(0);
         const built: Row[] = ordered.map(l => {
@@ -68,8 +77,10 @@ export function OrderBook({snapshot, ethUsd, onFill}: Props) {
         return fromBestAtIndex0 ? built : built.reverse();
     }
 
-    const askRows = build(asks, false);
-    const bidRows = build(bids, true);
+    // uiAsks: top-best is at the end after reverse, so fromBestAtIndex0=false
+    // uiBids: book.asks is already best-first, so fromBestAtIndex0=true
+    const askRows = build(uiAsks, false);
+    const bidRows = build(uiBids, true);
 
     // Depth-bar normalization — only used in expanded mode.
     const allCum = [...askRows, ...bidRows]
@@ -78,18 +89,25 @@ export function OrderBook({snapshot, ethUsd, onFill}: Props) {
     const maxCum = allCum.length ? Math.max(...allCum) : 0;
 
     // Best levels for the collapsed view.
-    // asks were reversed (best at end), so best ask is the last row.
+    // uiAsks were reversed (best at end), so best ask row is the last.
     const bestAsk = askRows.length ? askRows[askRows.length - 1] : null;
     const bestBid = bidRows.length ? bidRows[0] : null;
 
-    const spreadStr =
-        bestBid && bestAsk && bestBid.price.gt(0)
-            ? bestAsk.price.minus(bestBid.price).div(bestBid.price).times(100).toFixed(3) + "%"
-            : "—";
+    // Spread is computed in USD where best-ask should be > best-bid.
+    // (In native RQRX/RQETH the relationship inverts because higher native
+    // = lower USD/RQRX, so we no longer compute a native percentage here.)
     const spreadUsdStr =
         bestBid && bestAsk && bestAsk.usdPrice && bestBid.usdPrice
             ? fmtUSD(bestAsk.usdPrice.minus(bestBid.usdPrice))
             : null;
+    const spreadStr =
+        bestBid && bestAsk && bestAsk.usdPrice && bestBid.usdPrice && bestBid.usdPrice.gt(0)
+            ? bestAsk.usdPrice
+                  .minus(bestBid.usdPrice)
+                  .div(bestBid.usdPrice)
+                  .times(100)
+                  .toFixed(2) + "%"
+            : "—";
 
     return (
         <div className="bg-bg-panel border border-bg-border rounded-lg overflow-hidden">

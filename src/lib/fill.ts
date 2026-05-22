@@ -6,23 +6,24 @@
 //   - volume-weighted average price (VWAP) in USD per RQRX
 //   - any leftover that the book cannot fulfil
 //
-// Native order-book conventions on R-Squared:
+// Native order-book conventions on R-Squared (verified against live fills):
 //   - Each level has fields {price, base, quote}.
 //   - price is in NATIVE units (RQRX per RQETH).
 //   - base is RQRX size at that level, quote is RQETH size at that level.
-//   - asks[0] is best ask, bids[0] is best bid (matching OrderBook.tsx).
+//   - book.bids[] = SELLERS of RQRX (sorted cheapest USD first).
+//   - book.asks[] = BUYERS of RQRX (sorted highest USD first).
 //
 // USD conversion:
 //   USD/RQRX = (1 / native) * ethUsd
 //
-// For a BUY:
-//   - User pays in USD (or RQETH); receives RQRX.
-//   - sizeBase = how much RQRX the user wants.
-//   - We walk asks[0..] consuming up to `base` RQRX at each level.
-// For a SELL:
-//   - User sells RQRX; receives USD (or RQETH).
-//   - sizeBase = how much RQRX the user wants to sell.
-//   - We walk bids[0..] consuming up to `base` RQRX at each level.
+// For a BUY (acquiring RQRX):
+//   - User pays in USD/RQETH; receives RQRX.
+//   - We walk book.bids[0..] (the sellers, cheapest first) consuming up to
+//     `base` RQRX at each level.
+// For a SELL (offloading RQRX):
+//   - User sells RQRX; receives USD/RQETH.
+//   - We walk book.asks[0..] (the buyers, highest USD first) consuming up
+//     to `base` RQRX at each level.
 
 import BigNumber from "bignumber.js";
 import type {OrderBookLevel} from "./chain";
@@ -109,14 +110,17 @@ export function computeFillForSize(
 }
 
 /**
- * Determine if the top of the book is crossed (bid USD/RQRX >= ask USD/RQRX).
- * On a normal book bid USD price should be strictly less than ask USD price.
+ * Determine if the top of the book is crossed for this pair.
  *
- * Higher native (RQRX/RQETH) = lower USD/RQRX. So:
- *   bid_usd >= ask_usd
- *   (1/bidNative) * ethUsd >= (1/askNative) * ethUsd
- *   1/bidNative >= 1/askNative
- *   bidNative <= askNative
+ * Real semantics on R-Squared:
+ *   - book.bids[0] = cheapest SELLER of RQRX
+ *   - book.asks[0] = highest-paying BUYER of RQRX
+ *
+ * Crossed means a buyer is offering >= what a seller demands, i.e.
+ *   buyerUSD >= sellerUSD
+ *   (1/askNative) * ethUsd >= (1/bidNative) * ethUsd
+ *   1/askNative >= 1/bidNative
+ *   askNative <= bidNative
  */
 export function isBookCrossed(
     asks: OrderBookLevel[],
@@ -126,5 +130,5 @@ export function isBookCrossed(
     const askNative = new BigNumber(asks[0].price);
     const bidNative = new BigNumber(bids[0].price);
     if (askNative.lte(0) || bidNative.lte(0)) return false;
-    return bidNative.lte(askNative);
+    return askNative.lte(bidNative);
 }

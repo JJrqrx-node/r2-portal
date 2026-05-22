@@ -68,15 +68,23 @@ export function TradeForm({
     }, [snapshot, ethUsd]);
 
     // Top-of-book USD prices for the "Best offer" shortcut.
-    //   buy  RQRX -> use best ask  (asks[0]) - pay the cheapest seller
-    //   sell RQRX -> use best bid  (bids[0]) - take the highest buyer
-    // The chain returns asks[0] as best ask, bids[0] as best bid by
-    // convention (matches the existing OrderBook display logic).
+    //
+    // IMPORTANT: R-Squared's get_order_book has inverted semantics for this
+    // pair compared to conventional exchanges. Verified against real fills:
+    //   - book.bids[] = SELLERS of RQRX (people offering RQRX, wanting RQETH),
+    //     sorted CHEAPEST first in USD.
+    //   - book.asks[] = BUYERS of RQRX (people offering RQETH, wanting RQRX),
+    //     sorted HIGHEST USD first.
+    //
+    // So:
+    //   buy  RQRX -> hit cheapest seller -> book.bids[0]
+    //   sell RQRX -> hit highest buyer    -> book.asks[0]
+    //
     // Native book price is RQRX/RQETH; convert to USD/RQRX: 1/native * ethUsd.
     const bestUsdPrice = useMemo(() => {
         if (!snapshot || ethUsd === null) return null;
         const {asks, bids} = snapshot.book;
-        const level = side === "buy" ? asks[0] : bids[0];
+        const level = side === "buy" ? bids[0] : asks[0];
         if (!level) return null;
         const native = new BigNumber(level.price);
         if (native.lte(0)) return null;
@@ -93,8 +101,10 @@ export function TradeForm({
         if (!snapshot || ethUsd === null) return null;
         const amt = new BigNumber(usdAmount || 0);
         if (amt.lte(0)) return null;
+        // See comment on bestUsdPrice above. BUY walks the seller side
+        // (book.bids), SELL walks the buyer side (book.asks).
         const levels =
-            side === "buy" ? snapshot.book.asks : snapshot.book.bids;
+            side === "buy" ? snapshot.book.bids : snapshot.book.asks;
         if (!levels.length) return null;
 
         // Initial RQRX size estimate from top-of-book USD price.
