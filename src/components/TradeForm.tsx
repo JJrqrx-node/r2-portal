@@ -63,6 +63,22 @@ export function TradeForm({
         return new BigNumber(1).div(latest).times(ethUsd);
     }, [snapshot, ethUsd]);
 
+    // Top-of-book USD prices.
+    //   buy  -> fill at best ask (cheapest seller)
+    //   sell -> fill at best bid (highest buyer)
+    // Native book price is RQRX/RQETH; convert to USD/RQRX: 1/price * ethUsd.
+    const bestUsdPrice = useMemo(() => {
+        if (!snapshot || ethUsd === null) return null;
+        const level =
+            side === "buy"
+                ? snapshot.book.asks[0]
+                : snapshot.book.bids[0];
+        if (!level) return null;
+        const native = new BigNumber(level.price);
+        if (native.lte(0)) return null;
+        return new BigNumber(1).div(native).times(ethUsd);
+    }, [snapshot, ethUsd, side]);
+
     useEffect(() => {
         if (defaultUsdPrice && !usdPrice) {
             setUsdPrice(defaultUsdPrice.toFixed(6));
@@ -264,6 +280,24 @@ export function TradeForm({
                             ? `${fmtAmount(nativePrice.toFixed(4), 4)} ${base.symbol}/${quote.symbol}`
                             : null
                     }
+                    action={
+                        bestUsdPrice ? (
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    setUsdPrice(bestUsdPrice.toFixed(6))
+                                }
+                                title={
+                                    side === "buy"
+                                        ? "Use best ask (cheapest seller)"
+                                        : "Use best bid (highest buyer)"
+                                }
+                                className="px-2 py-0.5 text-[10px] font-mono rounded text-accent-primary hover:bg-accent-primary/10 border border-accent-primary/40"
+                            >
+                                Best offer
+                            </button>
+                        ) : null
+                    }
                 />
                 <Field
                     label={side === "buy" ? "Amount to spend (USD)" : "Amount to sell (USD)"}
@@ -349,7 +383,8 @@ function Field({
     onChange,
     placeholder,
     prefix,
-    sub
+    sub,
+    action
 }: {
     label: string;
     value: string;
@@ -357,18 +392,22 @@ function Field({
     placeholder?: string;
     prefix?: string;
     sub?: string | null;
+    action?: React.ReactNode;
 }) {
     return (
         <div>
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
                 <label className="text-text-muted text-[10px] uppercase tracking-wider">
                     {label}
                 </label>
-                {sub && (
-                    <span className="text-text-muted text-[10px] font-mono">
-                        ≈ {sub}
-                    </span>
-                )}
+                <div className="flex items-center gap-2">
+                    {sub && (
+                        <span className="text-text-muted text-[10px] font-mono">
+                            ≈ {sub}
+                        </span>
+                    )}
+                    {action}
+                </div>
             </div>
             <div className="relative mt-1">
                 {prefix && (
