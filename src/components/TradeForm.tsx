@@ -63,16 +63,17 @@ export function TradeForm({
         return new BigNumber(1).div(latest).times(ethUsd);
     }, [snapshot, ethUsd]);
 
-    // Top-of-book USD prices.
-    //   buy  -> fill at best ask (cheapest seller)
-    //   sell -> fill at best bid (highest buyer)
+    // Top-of-book USD prices for the "Best offer" shortcut.
+    //   buy  -> use best bid (highest buyer) so the user's buy order matches
+    //           the top resting buy side perspective
+    //   sell -> use best ask (cheapest seller)
     // Native book price is RQRX/RQETH; convert to USD/RQRX: 1/price * ethUsd.
     const bestUsdPrice = useMemo(() => {
         if (!snapshot || ethUsd === null) return null;
         const level =
             side === "buy"
-                ? snapshot.book.asks[0]
-                : snapshot.book.bids[0];
+                ? snapshot.book.bids[0]
+                : snapshot.book.asks[0];
         if (!level) return null;
         const native = new BigNumber(level.price);
         if (native.lte(0)) return null;
@@ -289,8 +290,8 @@ export function TradeForm({
                                 }
                                 title={
                                     side === "buy"
-                                        ? "Use best ask (cheapest seller)"
-                                        : "Use best bid (highest buyer)"
+                                        ? "Use best bid (highest buyer)"
+                                        : "Use best ask (cheapest seller)"
                                 }
                                 className="px-2 py-0.5 text-[10px] font-mono rounded text-accent-primary hover:bg-accent-primary/10 border border-accent-primary/40"
                             >
