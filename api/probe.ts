@@ -75,14 +75,63 @@ export default async function handler(
     steps.push(
         await tryStep("import-rsquared-js", async () => {
             const sdk = await import("@r-squared/rsquared-js");
-            return Object.keys(sdk).slice(0, 20);
+            return (
+                "top=" + Object.keys(sdk).slice(0, 20).join(",") +
+                " default=" + Object.keys((sdk as Record<string, unknown>).default as object || {}).slice(0, 20).join(",")
+            );
         })
     );
 
     steps.push(
         await tryStep("import-rsquared-js-ws", async () => {
             const ws = await import("@r-squared/rsquared-js-ws");
-            return Object.keys(ws).slice(0, 20);
+            return (
+                "top=" + Object.keys(ws).slice(0, 20).join(",") +
+                " default=" + Object.keys((ws as Record<string, unknown>).default as object || {}).slice(0, 20).join(",")
+            );
+        })
+    );
+
+    steps.push(
+        await tryStep("chainconfig-roundtrip", async () => {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const ws: any = await import("@r-squared/rsquared-js-ws");
+            const cc = ws.ChainConfig || (ws.default && ws.default.ChainConfig);
+            if (!cc) return "NO_CHAINCONFIG";
+            cc.setPrefix("RQRX");
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const sdk: any = await import("@r-squared/rsquared-js");
+            const PK = sdk.PublicKey || (sdk.default && sdk.default.PublicKey);
+            if (!PK) return "NO_PUBLICKEY";
+            const pk = PK.fromStringOrThrow("RQRX5Rz3dNWdMAkUDPmN2UZgJGVyD9gJihay64JtxrVSzuQ7yj6a5h");
+            return "parsed=" + pk.toPublicKeyString();
+        })
+    );
+
+    // Simulate the actual register flow's serializer step.
+    steps.push(
+        await tryStep("simulate-tx-build", async () => {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const ws: any = await import("@r-squared/rsquared-js-ws");
+            const cc = ws.ChainConfig || (ws.default && ws.default.ChainConfig);
+            cc.setPrefix("RQRX");
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const sdk: any = await import("@r-squared/rsquared-js");
+            const TB = sdk.TransactionBuilder || (sdk.default && sdk.default.TransactionBuilder);
+            const tr = new TB();
+            const k = "RQRX5Rz3dNWdMAkUDPmN2UZgJGVyD9gJihay64JtxrVSzuQ7yj6a5h";
+            tr.add_type_operation("account_create", {
+                fee: {amount: 0, asset_id: "1.3.0"},
+                registrar: "1.2.2002",
+                referrer: "1.2.2002",
+                referrer_percent: 0,
+                name: "jj-test-probe",
+                owner: {weight_threshold: 1, account_auths: [], key_auths: [[k, 1]], address_auths: []},
+                active: {weight_threshold: 1, account_auths: [], key_auths: [[k, 1]], address_auths: []},
+                options: {memo_key: k, voting_account: "1.2.5", num_witness: 0, num_committee: 0, votes: [], extensions: []},
+                extensions: {}
+            });
+            return "tx built ok";
         })
     );
 

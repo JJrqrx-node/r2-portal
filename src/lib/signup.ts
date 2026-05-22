@@ -14,9 +14,22 @@
 // The brain key never touches our servers and is never persisted by
 // the portal. The user is solely responsible for saving it.
 
-import {key as keyUtils} from "@r-squared/rsquared-js";
+import {key as keyUtils, PublicKey} from "@r-squared/rsquared-js";
+import {ChainConfig} from "@r-squared/rsquared-js-ws";
 import dictionary from "./dictionary_en.json";
 import {getAccount} from "./chain";
+
+// Force the RQRX prefix on the browser-bundled SDK so every key string we
+// produce already carries the right prefix and a checksum the server will
+// accept. Without this the SDK defaults to "GPH" (BitShares legacy) and any
+// naive prefix-swap risks breaking the embedded checksum if the bundled
+// default differs from what we assume.
+try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (ChainConfig as any).setPrefix("RQRX");
+} catch {
+    // ignore — best effort; downstream code does its own re-encode
+}
 
 // Eternal Capitol's own registrar endpoint. jj-r2 acts as the on-chain
 // registrar + lifetime referrer, so 80% of every cashback on this account's
@@ -83,23 +96,34 @@ export function deriveFromBrainKey(brainkey: string): DerivedKeys {
     const owner: any = utils.get_brainPrivateKey(norm, 0);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const active: any = utils.get_brainPrivateKey(norm, 0);
-    // The rsquared SDK hardcodes the "GPH" public-key prefix even though the
-    // R-Squared chain uses "RQRX". Both encode the same secp256k1 point, so
-    // we substring-swap before sending pubkeys to the chain.
-    const toRQRX = (pub: string) => "RQRX" + pub.slice(3);
+    // Re-encode the public key explicitly with the RQRX prefix. PublicKey
+    // takes an optional address_prefix argument and uses ChainConfig.address_prefix
+    // when omitted. Whichever path the bundled SDK took above, calling
+    // toPublicKeyString("RQRX") produces a correctly-checksummed RQRX key.
+    const toRQRX = (p: unknown): string => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const pk: any = p;
+        const out = pk.toPublicKeyString("RQRX");
+        if (out && typeof out === "string" && out.startsWith("RQRX")) return out;
+        // Defensive fallback: rebuild via PublicKey.fromBuffer to guarantee a
+        // freshly-checksummed RQRX string.
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const reb: any = (PublicKey as any).fromBuffer(pk.toBuffer());
+        return reb.toPublicKeyString("RQRX");
+    };
     return {
         brainkey: norm,
         owner: {
             wif: owner.toWif(),
-            pub: toRQRX(owner.toPublicKey().toPublicKeyString())
+            pub: toRQRX(owner.toPublicKey())
         },
         active: {
             wif: active.toWif(),
-            pub: toRQRX(active.toPublicKey().toPublicKeyString())
+            pub: toRQRX(active.toPublicKey())
         },
         memo: {
             wif: active.toWif(),
-            pub: toRQRX(active.toPublicKey().toPublicKeyString())
+            pub: toRQRX(active.toPublicKey())
         }
     };
 }
