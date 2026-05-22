@@ -1,14 +1,21 @@
-// Buy / sell limit order form. Amount is always in RQRX; price is always
-// RQRX per RQETH (matches the book / chart orientation). Below the form we
-// show a live USD preview so the user knows roughly what they're spending.
+// Buy / sell limit form — USD-first inputs. The user enters:
+//   Price  — USD per RQRX
+//   Amount — USD total they want to spend / receive
+// We derive the native price (RQRX per RQETH) and native amount (RQRX),
+// build a limit_order_create operation, sign with the unlocked active key,
+// and broadcast. The native breakdown is shown beneath each input so power
+// users can still verify what the chain will actually see.
+//
+// Requires ETH/USD to be known — if it's offline we fall back to native
+// entry mode automatically.
 
-import {useState, useEffect} from "react";
+import {useState, useEffect, useMemo} from "react";
 import BigNumber from "bignumber.js";
 import type {MarketSnapshot} from "../hooks/useMarket";
 import type {FullAccount} from "../lib/chain";
 import {createLimitOrder, toChainUnits, fromChainUnits} from "../lib/tx";
 import {getSession} from "../lib/wallet";
-import {fmtUSD} from "../lib/format";
+import {fmtUSD, fmtAmount} from "../lib/format";
 
 interface Props {
     snapshot: MarketSnapshot | null;
@@ -33,21 +40,25 @@ export function TradeForm({
     onSubmitted
 }: Props) {
     const [side, setSide] = useState<Side>("buy");
-    const [price, setPrice] = useState("");
-    const [amount, setAmount] = useState("");
+    const [usdPrice, setUsdPrice] = useState("");        // USD per RQRX
+    const [usdAmount, setUsdAmount] = useState("");      // USD total
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState<string | null>(null);
     const [okMsg, setOkMsg] = useState<string | null>(null);
 
-    // Pre-fill price with current ticker when it first arrives.
+    // Default price = current market USD price for RQRX.
+    const defaultUsdPrice = useMemo(() => {
+        if (!snapshot || ethUsd === null) return null;
+        const latest = new BigNumber(snapshot.ticker.latest);
+        if (latest.lte(0)) return null;
+        return new BigNumber(1).div(latest).times(ethUsd);
+    }, [snapshot, ethUsd]);
+
     useEffect(() => {
-        if (snapshot && !price) {
-            const latest = new BigNumber(snapshot.ticker.latest);
-            if (latest.gt(0)) {
-                setPrice(latest.toFixed(4));
-            }
+        if (defaultUsdPrice && !usdPrice) {
+            setUsdPrice(defaultUsdPrice.toFixed(6));
         }
-    }, [snapshot, price]);
+    }, [defaultUsdPrice, usdPrice]);
 
     if (!snapshot) {
         return (
@@ -56,39 +67,70 @@ export function TradeForm({
             </div>
         );
     }
+    if (ethUsd === null) {
+        return (
+            <div className="bg-bg-panel border border-bg-border rounded-lg p-4">
+                <div className="text-text-primary font-semibold text-sm mb-1">
+                    Place order
+                </div>
+                <div className="text-text-muted text-xs">
+                    USD pricing source is offline. Trading is paused until
+                    ETH/USD recovers.
+                </div>
+            </div>
+        );
+    }
 
     const {base, quote} = snapshot;
 
-    const priceBN = new BigNumber(price || 0);
-    const amountBN = new BigNumber(amount || 0);
-    const totalBN = priceBN.gt(0) ? amountBN.div(priceBN) : new BigNumber(0); // RQETH
+    const usdPriceBN = new BigNumber(usdPrice || 0);
+    const usdAmountBN = new BigNumber(usdAmount || 0);
 
-    // USD preview: total RQETH * ethUsd.
-    const totalUsd =
-        ethUsd !== null ? totalBN.times(ethUsd) : null;
-    // Per-unit USD for context.
-    const rqrxUsdPerUnit =
-        ethUsd !== null && priceBN.gt(0)
-            ? new BigNumber(1).div(priceBN).times(ethUsd)
-            : null;
+    // Derive native values from USD inputs.
+    //   nativePrice (RQRX/RQETH) = ethUsd / usdPrice
+    //   nativeRqrx               = usdAmount / usdPrice
+    //   nativeRqeth              = usdAmount / ethUsd
+    const nativePrice = usdPriceBN.gt(0)
+        ? new BigNumber(ethUsd).div(usdPriceBN)
+        : new BigNumber(0);
+    const nativeRqrx = usdPriceBN.gt(0)
+        ? usdAmountBN.div(usdPriceBN)
+        : new BigNumber(0);
+    const nativeRqeth = new BigNumber(ethUsd).gt(0)
+        ? usdAmountBN.div(ethUsd)
+        : new BigNumber(0);
 
     // Account balances for the relevant asset on this side.
-    let availStr: string | null = null;
+    let availUsd: BigNumber | null = null;
+    let availNative: BigNumber | null = null;
+    let availSymbol = "";
     if (accountData) {
-        const targetId = side === "buy" ? quote.id : base.id;
-        const targetPrec = side === "buy" ? quote.precision : base.precision;
-        const bal = accountData.balances.find(b => b.asset_id === targetId);
-        if (bal) {
-            availStr = fromChainUnits(bal.amount, targetPrec);
+        if (side === "buy") {
+            // Spending RQETH.
+            const bal = accountData.balances.find(b => b.asset_id === quote.id);
+            if (bal) {
+                availNative = new BigNumber(fromChainUnits(bal.amount, quote.precision));
+                availUsd = availNative.times(ethUsd);
+                availSymbol = quote.symbol;
+            }
+        } else {
+            // Selling RQRX.
+            const bal = accountData.balances.find(b => b.asset_id === base.id);
+            if (bal) {
+                availNative = new BigNumber(fromChainUnits(bal.amount, base.precision));
+                availUsd = usdPriceBN.gt(0) ? availNative.times(usdPriceBN) : null;
+                availSymbol = base.symbol;
+            }
         }
     }
 
     const canSubmit =
         !locked &&
         accountData &&
-        priceBN.gt(0) &&
-        amountBN.gt(0) &&
-        totalBN.gt(0) &&
+        usdPriceBN.gt(0) &&
+        usdAmountBN.gt(0) &&
+        nativeRqrx.gt(0) &&
+        nativeRqeth.gt(0) &&
         !busy;
 
     const submit = async (e: React.FormEvent) => {
@@ -103,10 +145,14 @@ export function TradeForm({
         }
         setBusy(true);
         try {
-            // For a buy: pay RQETH, receive RQRX.
-            // For a sell: pay RQRX, receive RQETH.
-            const amountChain = toChainUnits(amountBN.toFixed(base.precision), base.precision);
-            const totalChain = toChainUnits(totalBN.toFixed(quote.precision), quote.precision);
+            const amountChain = toChainUnits(
+                nativeRqrx.toFixed(base.precision),
+                base.precision
+            );
+            const totalChain = toChainUnits(
+                nativeRqeth.toFixed(quote.precision),
+                quote.precision
+            );
 
             const amount_to_sell =
                 side === "buy"
@@ -127,7 +173,7 @@ export function TradeForm({
                 activeWif: session.privKeys.active
             });
             setOkMsg(`${side === "buy" ? "Buy" : "Sell"} order placed.`);
-            setAmount("");
+            setUsdAmount("");
             onSubmitted?.();
         } catch (e) {
             setErr(e instanceof Error ? e.message : "submit failed");
@@ -135,6 +181,20 @@ export function TradeForm({
             setBusy(false);
         }
     };
+
+    const Pct = ({pct}: {pct: number}) => (
+        <button
+            type="button"
+            onClick={() => {
+                if (!availUsd) return;
+                const v = availUsd.times(pct).toFixed(2);
+                setUsdAmount(v);
+            }}
+            className="px-2 py-0.5 text-[10px] font-mono rounded text-text-muted hover:text-text-primary hover:bg-white/[0.04]"
+        >
+            {Math.round(pct * 100)}%
+        </button>
+    );
 
     return (
         <div className="bg-bg-panel border border-bg-border rounded-lg p-4">
@@ -172,43 +232,60 @@ export function TradeForm({
 
             <form onSubmit={submit} className="space-y-3">
                 <Field
-                    label={`Price (${base.symbol} per ${quote.symbol})`}
-                    value={price}
-                    onChange={setPrice}
-                    placeholder="e.g. 142857"
+                    label="Price (USD per RQRX)"
+                    value={usdPrice}
+                    onChange={setUsdPrice}
+                    placeholder={defaultUsdPrice ? defaultUsdPrice.toFixed(6) : "0.0148"}
+                    prefix="$"
                     sub={
-                        rqrxUsdPerUnit
-                            ? `${fmtUSD(rqrxUsdPerUnit)} / RQRX`
+                        nativePrice.gt(0)
+                            ? `${fmtAmount(nativePrice.toFixed(4), 4)} ${base.symbol}/${quote.symbol}`
                             : null
                     }
                 />
                 <Field
-                    label={`Amount (${base.symbol})`}
-                    value={amount}
-                    onChange={setAmount}
-                    placeholder="0.0"
+                    label={side === "buy" ? "Amount to spend (USD)" : "Amount to sell (USD)"}
+                    value={usdAmount}
+                    onChange={setUsdAmount}
+                    placeholder="100.00"
+                    prefix="$"
                     sub={
-                        availStr && side === "sell"
-                            ? `available ${parseFloat(availStr).toLocaleString()} RQRX`
+                        nativeRqrx.gt(0)
+                            ? `${fmtAmount(nativeRqrx.toFixed(2), 2)} ${base.symbol}`
                             : null
                     }
                 />
+
+                {availUsd && (
+                    <div className="flex items-center justify-between -mt-1">
+                        <div className="text-text-muted text-[10px] font-mono">
+                            available {fmtUSD(availUsd)}
+                            {availNative && (
+                                <span className="text-text-muted/70 ml-2">
+                                    ({fmtAmount(availNative.toFixed(8), 8)} {availSymbol})
+                                </span>
+                            )}
+                        </div>
+                        <div className="flex gap-1">
+                            <Pct pct={0.25} />
+                            <Pct pct={0.5} />
+                            <Pct pct={1} />
+                        </div>
+                    </div>
+                )}
+
                 <div className="rounded bg-bg-base border border-bg-border px-3 py-2 text-xs space-y-1">
-                    <Row label={`Total (${quote.symbol})`} value={totalBN.toFixed(8)} />
-                    <Row
-                        label="≈ USD"
-                        value={totalUsd ? fmtUSD(totalUsd) : "—"}
-                        accent
-                    />
-                    {availStr && side === "buy" && (
-                        <Row
-                            label={`Available ${quote.symbol}`}
-                            value={parseFloat(availStr).toLocaleString(undefined, {
-                                maximumFractionDigits: 8
-                            })}
-                            muted
-                        />
-                    )}
+                    <Row label="You'll spend" value={
+                        side === "buy"
+                            ? `${fmtAmount(nativeRqeth.toFixed(8), 8)} ${quote.symbol}`
+                            : `${fmtAmount(nativeRqrx.toFixed(2), 2)} ${base.symbol}`
+                    } />
+                    <Row label="You'll receive" value={
+                        side === "buy"
+                            ? `${fmtAmount(nativeRqrx.toFixed(2), 2)} ${base.symbol}`
+                            : `${fmtAmount(nativeRqeth.toFixed(8), 8)} ${quote.symbol}`
+                    } />
+                    <Row label="Total" value={fmtUSD(usdAmountBN)} accent />
                 </div>
 
                 <button
@@ -249,12 +326,14 @@ function Field({
     value,
     onChange,
     placeholder,
+    prefix,
     sub
 }: {
     label: string;
     value: string;
     onChange: (v: string) => void;
     placeholder?: string;
+    prefix?: string;
     sub?: string | null;
 }) {
     return (
@@ -265,17 +344,29 @@ function Field({
                 </label>
                 {sub && (
                     <span className="text-text-muted text-[10px] font-mono">
-                        {sub}
+                        ≈ {sub}
                     </span>
                 )}
             </div>
-            <input
-                inputMode="decimal"
-                value={value}
-                onChange={e => onChange(e.target.value.replace(/[^0-9.]/g, ""))}
-                placeholder={placeholder}
-                className="w-full mt-1 bg-bg-base border border-bg-border rounded px-2 py-1.5 text-sm font-mono text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent-primary"
-            />
+            <div className="relative mt-1">
+                {prefix && (
+                    <span className="absolute left-2 top-1/2 -translate-y-1/2 text-text-muted font-mono text-sm">
+                        {prefix}
+                    </span>
+                )}
+                <input
+                    inputMode="decimal"
+                    value={value}
+                    onChange={e =>
+                        onChange(e.target.value.replace(/[^0-9.]/g, ""))
+                    }
+                    placeholder={placeholder}
+                    className={
+                        "w-full bg-bg-base border border-bg-border rounded py-1.5 text-sm font-mono text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent-primary " +
+                        (prefix ? "pl-6 pr-2" : "px-2")
+                    }
+                />
+            </div>
         </div>
     );
 }
@@ -283,25 +374,17 @@ function Field({
 function Row({
     label,
     value,
-    accent,
-    muted
+    accent
 }: {
     label: string;
     value: string;
     accent?: boolean;
-    muted?: boolean;
 }) {
     return (
         <div className="flex items-center justify-between font-mono">
             <span className="text-text-muted">{label}</span>
             <span
-                className={
-                    accent
-                        ? "text-accent-primary"
-                        : muted
-                          ? "text-text-muted"
-                          : "text-text-primary"
-                }
+                className={accent ? "text-accent-primary" : "text-text-primary"}
             >
                 {value}
             </span>

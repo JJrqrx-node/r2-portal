@@ -1,11 +1,9 @@
-// Account balances. Pulls from useAccountData (live polled).
-// USD is overlaid using ETH/USD: RQETH = 1:1 to ETH, and RQRX uses
-// the current ticker mid-price.
+// Account balances — USD-first. Each balance row shows USD value as the
+// primary number, with the native asset amount below in muted mono.
 
 import BigNumber from "bignumber.js";
-import type {AssetInfo} from "../lib/chain";
+import type {AssetInfo, FullAccount} from "../lib/chain";
 import type {MarketSnapshot} from "../hooks/useMarket";
-import type {FullAccount} from "../lib/chain";
 import {fromChainUnits} from "../lib/tx";
 import {fmtAmount, fmtUSD} from "../lib/format";
 
@@ -16,8 +14,6 @@ interface Props {
     locked: boolean;
 }
 
-// Map asset id -> asset info pulled from current market snapshot so we
-// don't need to fetch metadata for every balance line.
 function assetIndex(snapshot: MarketSnapshot | null): Record<string, AssetInfo> {
     if (!snapshot) return {};
     return {
@@ -51,7 +47,6 @@ export function BalancesPanel({accountData, snapshot, ethUsd, locked}: Props) {
     }
 
     const idx = assetIndex(snapshot);
-    // RQRX/USD = (1 / latestPrice) * ethUsd, since latest is RQRX per RQETH.
     const latest = snapshot ? new BigNumber(snapshot.ticker.latest) : null;
     const rqrxUsd =
         ethUsd !== null && latest && latest.gt(0)
@@ -75,15 +70,20 @@ export function BalancesPanel({accountData, snapshot, ethUsd, locked}: Props) {
             if (usd) totalUsd = totalUsd.plus(usd);
             return {symbol: asset.symbol, amount: human, usd};
         })
-        .filter((x): x is NonNullable<typeof x> => x !== null);
+        .filter((x): x is NonNullable<typeof x> => x !== null)
+        .sort((a, b) => {
+            const av = a.usd ? a.usd.toNumber() : 0;
+            const bv = b.usd ? b.usd.toNumber() : 0;
+            return bv - av;
+        });
 
     return (
         <div className="bg-bg-panel border border-bg-border rounded-lg p-4">
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex items-baseline justify-between mb-3">
                 <div className="text-text-primary font-semibold text-sm">
                     Balances
                 </div>
-                <div className="text-accent-primary font-mono text-sm">
+                <div className="text-accent-primary font-mono text-lg">
                     {fmtUSD(totalUsd)}
                 </div>
             </div>
@@ -103,13 +103,11 @@ export function BalancesPanel({accountData, snapshot, ethUsd, locked}: Props) {
                             </div>
                             <div className="text-right">
                                 <div className="font-mono text-sm text-text-primary">
-                                    {fmtAmount(r.amount.toFixed(8), 8)}
+                                    {r.usd ? fmtUSD(r.usd) : "—"}
                                 </div>
-                                {r.usd && (
-                                    <div className="text-text-muted text-[10px] font-mono">
-                                        {fmtUSD(r.usd)}
-                                    </div>
-                                )}
+                                <div className="text-text-muted text-[10px] font-mono">
+                                    {fmtAmount(r.amount.toFixed(8), 8)} {r.symbol}
+                                </div>
                             </div>
                         </li>
                     ))}

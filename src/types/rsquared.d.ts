@@ -35,3 +35,10 @@ declare module "@r-squared/rsquared-js" {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     export const hash: any;
 }
+
+declare module "lzma" {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const lzma: any;
+    export = lzma;
+}
+

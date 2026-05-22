@@ -7,9 +7,9 @@ interface Props {
     ethUsd: number | null;
 }
 
-// Header for the current trading pair. Each on-chain value is paired
-// with its USD equivalent so a new user can read the page without
-// learning what an RQETH is worth in fiat first.
+// Header for the current trading pair. USD is the primary display unit
+// for every value; the native chain figure is shown beneath in a smaller
+// muted style so power users still see the on-chain numbers.
 export function MarketHeader({snapshot, ethUsd}: Props) {
     if (!snapshot) {
         return (
@@ -52,38 +52,36 @@ export function MarketHeader({snapshot, ethUsd}: Props) {
                     </div>
                 </div>
 
-                <Stat label={`1 ${base.symbol}`}>
-                    <div className="font-mono text-text-primary">
-                        {rqethPerRqrx.toFixed(8)}{" "}
-                        <span className="text-text-muted text-xs">{quote.symbol}</span>
-                    </div>
-                    <div className="text-accent-primary text-sm font-mono">
+                <Stat label={`${base.symbol} price`}>
+                    <div className="font-mono text-text-primary text-xl">
                         {fmtUSD(rqrxUsd)}
+                    </div>
+                    <div className="text-text-muted text-[10px] font-mono">
+                        {rqethPerRqrx.toFixed(8)} {quote.symbol}
                     </div>
                 </Stat>
 
-                <Stat label={`1 ${quote.symbol}`}>
-                    <div className="font-mono text-text-primary">
-                        {fmtAmount(rqrxPerRqeth.toFixed(2), 2)}{" "}
-                        <span className="text-text-muted text-xs">{base.symbol}</span>
-                    </div>
-                    <div className="text-accent-primary text-sm font-mono">
+                <Stat label={`${quote.symbol} price`}>
+                    <div className="font-mono text-text-primary text-xl">
                         {fmtUSD(rqethUsd)}
+                    </div>
+                    <div className="text-text-muted text-[10px] font-mono">
+                        {fmtAmount(rqrxPerRqeth.toFixed(2), 2)} {base.symbol}
                     </div>
                 </Stat>
 
                 <Stat label="24h change">
-                    <div className={`font-mono ${changeColor}`}>
+                    <div className={`font-mono text-xl ${changeColor}`}>
                         {fmtPercent(ticker.percent_change)}
                     </div>
                 </Stat>
 
-                <Stat label={`24h volume (${base.symbol})`}>
-                    <div className="font-mono text-text-primary">
-                        {fmtAmount(ticker.base_volume, 2)}
+                <Stat label="24h volume">
+                    <div className="font-mono text-text-primary text-xl">
+                        {fmtUSD(quoteVolUsd)}
                     </div>
-                    <div className="text-text-muted text-xs font-mono">
-                        ≈ {fmtUSD(quoteVolUsd)}
+                    <div className="text-text-muted text-[10px] font-mono">
+                        {fmtAmount(ticker.base_volume, 2)} {base.symbol}
                     </div>
                 </Stat>
             </div>

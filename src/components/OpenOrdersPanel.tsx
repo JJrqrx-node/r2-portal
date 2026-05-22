@@ -1,6 +1,6 @@
-// Open limit orders for the unlocked account on the current market.
-// Allows canceling. Cancel signs with the active key held in the in-memory
-// wallet session — keys never leave this tab.
+// Open limit orders — USD-first. Price column shows USD per RQRX, Amount
+// column shows USD value, Total column shows USD too. Native amounts appear
+// as small muted secondaries.
 
 import {useState} from "react";
 import BigNumber from "bignumber.js";
@@ -21,11 +21,9 @@ interface Props {
 interface NormalizedOrder {
     id: string;
     side: "buy" | "sell";
-    price: BigNumber;         // RQRX per RQETH
-    amount: BigNumber;         // RQRX
-    total: BigNumber;          // RQETH
-    forSale: BigNumber;        // remaining size in source units
-    forSaleSymbol: string;
+    price: BigNumber;          // RQRX per RQETH (native)
+    amountRqrx: BigNumber;     // RQRX
+    totalRqeth: BigNumber;     // RQETH
 }
 
 function normalize(
@@ -41,29 +39,25 @@ function normalize(
     const quoteAmt = new BigNumber(sellQuote.amount);
     if (baseAmt.isZero() || quoteAmt.isZero()) return null;
 
-    // Order can be either direction.
     if (sellBase.asset_id === quoteId && sellQuote.asset_id === baseId) {
-        // Selling RQETH for RQRX -> this is a buy of RQRX.
-        const quoteH = baseAmt.div(new BigNumber(10).pow(quotePrec)); // RQETH offered
-        const baseH = quoteAmt.div(new BigNumber(10).pow(basePrec));  // RQRX wanted
+        // Selling RQETH for RQRX → buy of RQRX.
+        const quoteH = baseAmt.div(new BigNumber(10).pow(quotePrec));
+        const baseH = quoteAmt.div(new BigNumber(10).pow(basePrec));
         const price = baseH.div(quoteH);
         const forSale = new BigNumber(o.for_sale).div(new BigNumber(10).pow(quotePrec));
-        // Effective amount (RQRX) you'd buy with remaining for_sale RQETH at this price.
         const amount = forSale.times(price);
         return {
             id: o.id,
             side: "buy",
             price,
-            amount,
-            total: forSale,
-            forSale,
-            forSaleSymbol: "RQETH"
+            amountRqrx: amount,
+            totalRqeth: forSale
         };
     }
     if (sellBase.asset_id === baseId && sellQuote.asset_id === quoteId) {
-        // Selling RQRX for RQETH -> this is a sell of RQRX.
-        const baseH = baseAmt.div(new BigNumber(10).pow(basePrec)); // RQRX offered
-        const quoteH = quoteAmt.div(new BigNumber(10).pow(quotePrec)); // RQETH wanted
+        // Selling RQRX for RQETH → sell of RQRX.
+        const baseH = baseAmt.div(new BigNumber(10).pow(basePrec));
+        const quoteH = quoteAmt.div(new BigNumber(10).pow(quotePrec));
         const price = baseH.div(quoteH);
         const forSale = new BigNumber(o.for_sale).div(new BigNumber(10).pow(basePrec));
         const total = forSale.div(price);
@@ -71,10 +65,8 @@ function normalize(
             id: o.id,
             side: "sell",
             price,
-            amount: forSale,
-            total,
-            forSale,
-            forSaleSymbol: "RQRX"
+            amountRqrx: forSale,
+            totalRqeth: total
         };
     }
     return null;
@@ -168,11 +160,11 @@ export function OpenOrdersPanel({
                 </div>
             ) : (
                 <div className="overflow-auto max-h-[280px]">
-                    <div className="grid grid-cols-[60px_1fr_1fr_1fr_56px] gap-2 px-4 py-2 text-[10px] uppercase tracking-wider text-text-muted border-b border-bg-border font-mono">
+                    <div className="grid grid-cols-[56px_1fr_1fr_1fr_56px] gap-2 px-4 py-2 text-[10px] uppercase tracking-wider text-text-muted border-b border-bg-border font-mono">
                         <div>Side</div>
-                        <div className="text-right">Price</div>
-                        <div className="text-right">Amount (RQRX)</div>
-                        <div className="text-right">Total (RQETH)</div>
+                        <div className="text-right">Price (USD)</div>
+                        <div className="text-right">Amount (USD)</div>
+                        <div className="text-right">Total (USD)</div>
                         <div />
                     </div>
                     {orders.map(o => {
@@ -182,6 +174,12 @@ export function OpenOrdersPanel({
                                       .div(o.price)
                                       .times(ethUsd)
                                 : null;
+                        const usdAmount =
+                            usdPrice ? o.amountRqrx.times(usdPrice) : null;
+                        const usdTotal =
+                            ethUsd !== null
+                                ? o.totalRqeth.times(ethUsd)
+                                : null;
                         const sideColor =
                             o.side === "buy"
                                 ? "text-accent-bid"
@@ -189,24 +187,28 @@ export function OpenOrdersPanel({
                         return (
                             <div
                                 key={o.id}
-                                className="grid grid-cols-[60px_1fr_1fr_1fr_56px] gap-2 px-4 py-1 text-xs font-mono items-center hover:bg-white/[0.02]"
+                                className="grid grid-cols-[56px_1fr_1fr_1fr_56px] gap-2 px-4 py-1 text-xs font-mono items-center hover:bg-white/[0.02]"
                             >
                                 <div className={`uppercase font-semibold ${sideColor}`}>
                                     {o.side}
                                 </div>
                                 <div className="text-right text-text-primary">
-                                    <div>{fmtAmount(o.price.toFixed(4), 4)}</div>
-                                    {usdPrice && (
-                                        <div className="text-[10px] text-text-muted font-normal">
-                                            {fmtUSD(usdPrice)}
-                                        </div>
-                                    )}
+                                    <div>{usdPrice ? fmtUSD(usdPrice) : "—"}</div>
+                                    <div className="text-[10px] text-text-muted font-normal">
+                                        {fmtAmount(o.price.toFixed(4), 4)}
+                                    </div>
                                 </div>
                                 <div className="text-right text-text-secondary">
-                                    {fmtAmount(o.amount.toFixed(2), 2)}
+                                    <div>{usdAmount ? fmtUSD(usdAmount) : "—"}</div>
+                                    <div className="text-[10px] text-text-muted font-normal">
+                                        {fmtAmount(o.amountRqrx.toFixed(2), 2)} RQRX
+                                    </div>
                                 </div>
                                 <div className="text-right text-text-secondary">
-                                    {fmtAmount(o.total.toFixed(8), 8)}
+                                    <div>{usdTotal ? fmtUSD(usdTotal) : "—"}</div>
+                                    <div className="text-[10px] text-text-muted font-normal">
+                                        {fmtAmount(o.totalRqeth.toFixed(8), 8)} RQETH
+                                    </div>
                                 </div>
                                 <div className="text-right">
                                     <button

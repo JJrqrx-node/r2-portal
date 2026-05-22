@@ -1,5 +1,5 @@
-// Recent fill orders panel. Each row shows the trade price (RQRX/RQETH),
-// inferred side, size, and a USD subtitle.
+// Recent trades — USD-first. Each row shows USD price + USD size as the
+// primary values; native amounts appear as a smaller muted secondary line.
 
 import BigNumber from "bignumber.js";
 import type {MarketSnapshot} from "../hooks/useMarket";
@@ -10,9 +10,6 @@ interface Props {
     ethUsd: number | null;
 }
 
-// Trade payloads from get_fill_order_history are shaped like:
-//   {id, key, time, op: {fill_order, pays:{amount, asset_id}, receives:{amount, asset_id}, ...}}
-// Side is inferred by which asset was paid.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function normalizeTrade(t: any, baseId: string, quoteId: string, basePrec: number, quotePrec: number) {
     const op = t.op || t;
@@ -25,7 +22,6 @@ function normalizeTrade(t: any, baseId: string, quoteId: string, basePrec: numbe
     let quoteAmt: BigNumber;
     let side: "buy" | "sell";
     if (pays.asset_id === baseId) {
-        // Seller paid base (RQRX) -> received quote (RQETH). This is a sell of RQRX.
         baseAmt = new BigNumber(pays.amount).div(new BigNumber(10).pow(basePrec));
         quoteAmt = new BigNumber(receives.amount).div(new BigNumber(10).pow(quotePrec));
         side = "sell";
@@ -37,8 +33,7 @@ function normalizeTrade(t: any, baseId: string, quoteId: string, basePrec: numbe
         return null;
     }
     if (baseAmt.isZero()) return null;
-    // Price = RQRX per RQETH (base/quote), matches the rest of the UI.
-    const price = baseAmt.div(quoteAmt);
+    const price = baseAmt.div(quoteAmt); // RQRX per RQETH (native orientation)
     return {time, side, baseAmt, quoteAmt, price};
 }
 
@@ -76,8 +71,8 @@ export function TradesPanel({snapshot, ethUsd}: Props) {
             </div>
 
             <div className="grid grid-cols-3 gap-2 px-4 py-2 text-[10px] uppercase tracking-wider text-text-muted border-b border-bg-border font-mono">
-                <div>Price ({quote.symbol})</div>
-                <div className="text-right">Size ({base.symbol})</div>
+                <div>Price (USD)</div>
+                <div className="text-right">Size (USD)</div>
                 <div className="text-right">Time</div>
             </div>
 
@@ -92,6 +87,8 @@ export function TradesPanel({snapshot, ethUsd}: Props) {
                         ethUsd !== null && r.price.gt(0)
                             ? new BigNumber(1).div(r.price).times(ethUsd)
                             : null;
+                    const usdSize =
+                        ethUsd !== null ? r.quoteAmt.times(ethUsd) : null;
                     const sideColor =
                         r.side === "buy" ? "text-accent-bid" : "text-accent-ask";
                     return (
@@ -100,15 +97,16 @@ export function TradesPanel({snapshot, ethUsd}: Props) {
                             className="grid grid-cols-3 gap-2 px-4 py-1 text-xs font-mono hover:bg-white/[0.02]"
                         >
                             <div className={sideColor}>
-                                <div>{fmtAmount(r.price.toFixed(4), 4)}</div>
-                                {rqrxUsd && (
-                                    <div className="text-[10px] text-text-muted font-normal">
-                                        {fmtUSD(rqrxUsd)} / RQRX
-                                    </div>
-                                )}
+                                <div>{rqrxUsd ? fmtUSD(rqrxUsd) : "—"}</div>
+                                <div className="text-[10px] text-text-muted font-normal">
+                                    {fmtAmount(r.price.toFixed(4), 4)}
+                                </div>
                             </div>
                             <div className="text-right text-text-primary">
-                                {fmtAmount(r.baseAmt.toFixed(2), 2)}
+                                <div>{usdSize ? fmtUSD(usdSize) : "—"}</div>
+                                <div className="text-[10px] text-text-muted font-normal">
+                                    {fmtAmount(r.baseAmt.toFixed(2), 2)} RQRX
+                                </div>
                             </div>
                             <div className="text-right text-text-muted">
                                 {formatTime(r.time)}

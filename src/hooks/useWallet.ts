@@ -1,9 +1,12 @@
-// React hook wrapping the wallet store. Components call useWallet() to
-// get the current session, account list, and unlock/lock actions.
+// React hook wrapping the wallet store. Components use this to read the
+// current session, list stored accounts, and trigger the three import
+// flows (password, brain key, .bin file).
 
 import {useEffect, useState, useCallback} from "react";
 import {
-    deriveKeys,
+    deriveKeysFromLogin,
+    deriveKeysFromBrainKey,
+    recoverFromBinFile,
     encryptKeys,
     getSession,
     getStoredAccount,
@@ -13,20 +16,35 @@ import {
     saveAccount,
     deleteAccount,
     unlock as walletUnlock,
+    verifyKeysMatchAccount,
     type StoredAccount,
     type KeyRole
 } from "../lib/wallet";
-import {getAccount} from "../lib/chain";
 
 export interface WalletState {
     session: ReturnType<typeof getSession>;
     storedAccounts: StoredAccount[];
     refresh: () => Promise<void>;
-    importAccount: (name: string, password: string) => Promise<void>;
+    importByPassword: (name: string, password: string) => Promise<void>;
+    importByBrainKey: (
+        accountName: string,
+        brainkey: string,
+        localPassword: string,
+        sequence?: number
+    ) => Promise<void>;
+    importByBackupFile: (
+        accountName: string,
+        bin: Uint8Array,
+        binPassword: string,
+        localPassword: string
+    ) => Promise<void>;
     unlock: (name: string, password: string) => Promise<void>;
     lock: () => void;
     forgetAccount: (name: string) => Promise<void>;
 }
+
+// Try up to N sequences when verifying a brain key against an account.
+const MAX_SEQ_TRIES = 20;
 
 export function useWallet(): WalletState {
     const [session, setSession] = useState(getSession());
@@ -42,31 +60,19 @@ export function useWallet(): WalletState {
         return onSessionChange(() => setSession(getSession()));
     }, [refresh]);
 
-    const importAccount = useCallback(
+    // --- Password import (Login scheme) -----------------------------------
+    const importByPassword = useCallback(
         async (name: string, password: string) => {
-            // 1) Derive keys locally (BitShares scheme).
-            const keys = deriveKeys(name, password);
-            // 2) Look up chain account by name to grab id + pubkeys for verification.
-            const acc = await getAccount(name);
-            if (!acc) throw new Error(`Account "${name}" not found on chain`);
-            // 3) Optional sanity: at least one of the derived pubkeys should
-            //    match the on-chain active or owner authority. If neither
-            //    matches, password is wrong (or it's a custom-key account).
-            const onchainKeys = new Set<string>();
-            for (const auth of [acc.active, acc.owner] as Array<{
-                key_auths: [string, number][];
-            }>) {
-                if (!auth) continue;
-                for (const [pk] of auth.key_auths) onchainKeys.add(pk);
-            }
-            const derivedPubs = [keys.active.pub, keys.owner.pub];
-            const match = derivedPubs.some(p => onchainKeys.has(p));
+            const keys = deriveKeysFromLogin(name, password);
+            const match = await verifyKeysMatchAccount(name, [
+                keys.active.pub,
+                keys.owner.pub
+            ]);
             if (!match) {
                 throw new Error(
                     "Password does not match this account's on-chain keys"
                 );
             }
-            // 4) Encrypt WIFs under the password and persist.
             const encrypted = await encryptKeys(
                 {
                     active: keys.active.wif,
@@ -77,7 +83,7 @@ export function useWallet(): WalletState {
             );
             const stored: StoredAccount = {
                 name,
-                accountId: acc.id,
+                accountId: match.id,
                 pubkeys: {
                     active: keys.active.pub,
                     owner: keys.owner.pub,
@@ -90,6 +96,76 @@ export function useWallet(): WalletState {
             await refresh();
         },
         [refresh]
+    );
+
+    // --- Brain-key import -------------------------------------------------
+    const importByBrainKey = useCallback(
+        async (
+            accountName: string,
+            brainkey: string,
+            localPassword: string,
+            sequence?: number
+        ) => {
+            const trySeqs = sequence !== undefined
+                ? [sequence]
+                : Array.from({length: MAX_SEQ_TRIES}, (_, i) => i);
+            let chosenKeys: ReturnType<typeof deriveKeysFromBrainKey> | null = null;
+            let matchedId: string | null = null;
+            for (const seq of trySeqs) {
+                const k = deriveKeysFromBrainKey(brainkey, seq);
+                const match = await verifyKeysMatchAccount(accountName, [
+                    k.active.pub,
+                    k.owner.pub
+                ]);
+                if (match) {
+                    chosenKeys = k;
+                    matchedId = match.id;
+                    break;
+                }
+            }
+            if (!chosenKeys || !matchedId) {
+                throw new Error(
+                    "Brain key does not derive any key authorized on this account"
+                );
+            }
+            const encrypted = await encryptKeys(
+                {
+                    active: chosenKeys.active.wif,
+                    owner: chosenKeys.owner.wif,
+                    memo: chosenKeys.memo.wif
+                } as Record<KeyRole, string>,
+                localPassword
+            );
+            const stored: StoredAccount = {
+                name: accountName,
+                accountId: matchedId,
+                pubkeys: {
+                    active: chosenKeys.active.pub,
+                    owner: chosenKeys.owner.pub,
+                    memo: chosenKeys.memo.pub
+                },
+                encrypted
+            };
+            await saveAccount(stored);
+            await walletUnlock(accountName, localPassword);
+            await refresh();
+        },
+        [refresh]
+    );
+
+    // --- .bin backup import -----------------------------------------------
+    const importByBackupFile = useCallback(
+        async (
+            accountName: string,
+            bin: Uint8Array,
+            binPassword: string,
+            localPassword: string
+        ) => {
+            const {brainkey} = await recoverFromBinFile(bin, binPassword);
+            // Now reuse brainkey flow.
+            await importByBrainKey(accountName, brainkey, localPassword);
+        },
+        [importByBrainKey]
     );
 
     const unlock = useCallback(
@@ -119,7 +195,9 @@ export function useWallet(): WalletState {
         session,
         storedAccounts,
         refresh,
-        importAccount,
+        importByPassword,
+        importByBrainKey,
+        importByBackupFile,
         unlock,
         lock,
         forgetAccount

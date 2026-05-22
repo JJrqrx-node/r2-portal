@@ -7,9 +7,10 @@ interface Props {
     ethUsd: number | null;
 }
 
-// Order book — bids on bottom, asks on top, spread in the middle.
-// USD is shown as a subtle secondary line under each price so it
-// never competes with the on-chain numbers but is always visible.
+// Order book — USD-first. Each row shows:
+//   Price        — USD per RQRX (large), native RQRX/RQETH ratio (small muted)
+//   Size         — USD value of the RQRX at this level (large), RQRX (small)
+//   Total        — cumulative USD depth from best to this level
 export function OrderBook({snapshot, ethUsd}: Props) {
     if (!snapshot) {
         return (
@@ -20,21 +21,56 @@ export function OrderBook({snapshot, ethUsd}: Props) {
     }
 
     const {book, base, quote} = snapshot;
-
-    // book.bids / book.asks are sorted from best to worst. Each entry has
-    // `price` = quote/base (RQRX per RQETH in this market), and `base` /
-    // `quote` are the order sizes.
-    // For display we want asks descending (worst at top) and bids descending
-    // (best at top) so the spread sits in the middle.
     const asks = [...book.asks].reverse();
     const bids = book.bids;
 
-    // For the depth bar background, normalize cumulative base size.
-    const allLevels = [...asks, ...bids];
-    const maxBase = allLevels.reduce(
-        (m, l) => Math.max(m, parseFloat(l.base)),
-        0
-    );
+    // Cumulative-USD totals for depth visualization and the Total column.
+    type Row = {
+        price: BigNumber;          // native: RQRX per RQETH
+        baseAmt: BigNumber;        // RQRX
+        quoteAmt: BigNumber;       // RQETH
+        usdPrice: BigNumber | null; // USD per RQRX
+        usdSize: BigNumber | null;  // USD value of size
+        cumUsd: BigNumber | null;   // running sum of usdSize from best level
+    };
+
+    function build(levels: typeof bids, fromBestAtIndex0: boolean): Row[] {
+        // We want cumulative to start at "best" — for bids that's index 0,
+        // for asks (reversed) that's the last element.
+        const ordered = fromBestAtIndex0 ? levels : [...levels].reverse();
+        let cum = new BigNumber(0);
+        const built: Row[] = ordered.map(l => {
+            const price = new BigNumber(l.price);
+            const baseAmt = new BigNumber(l.base);
+            const quoteAmt = new BigNumber(l.quote);
+            const usdPrice =
+                ethUsd !== null && price.gt(0)
+                    ? new BigNumber(1).div(price).times(ethUsd)
+                    : null;
+            const usdSize =
+                ethUsd !== null ? quoteAmt.times(ethUsd) : null;
+            if (usdSize) cum = cum.plus(usdSize);
+            return {
+                price,
+                baseAmt,
+                quoteAmt,
+                usdPrice,
+                usdSize,
+                cumUsd: usdSize ? cum : null
+            };
+        });
+        // If we reversed for cumulation, reverse back.
+        return fromBestAtIndex0 ? built : built.reverse();
+    }
+
+    const askRows = build(asks, false);
+    const bidRows = build(bids, true);
+
+    // Depth-bar normalization: use the largest cumulative USD across both sides.
+    const allCum = [...askRows, ...bidRows]
+        .map(r => (r.cumUsd ? r.cumUsd.toNumber() : 0))
+        .filter(n => isFinite(n));
+    const maxCum = allCum.length ? Math.max(...allCum) : 0;
 
     const best = bids[0] && asks[asks.length - 1]
         ? {
@@ -61,20 +97,14 @@ export function OrderBook({snapshot, ethUsd}: Props) {
             </div>
 
             <div className="grid grid-cols-3 gap-2 px-4 py-2 text-[10px] uppercase tracking-wider text-text-muted border-b border-bg-border font-mono">
-                <div>Price ({quote.symbol})</div>
-                <div className="text-right">Size ({base.symbol})</div>
-                <div className="text-right">Total ({quote.symbol})</div>
+                <div>Price (USD)</div>
+                <div className="text-right">Size (USD)</div>
+                <div className="text-right">Total (USD)</div>
             </div>
 
             <div>
-                {asks.map((l, i) => (
-                    <Row
-                        key={`a${i}`}
-                        level={l}
-                        side="ask"
-                        maxBase={maxBase}
-                        ethUsd={ethUsd}
-                    />
+                {askRows.map((r, i) => (
+                    <Row key={`a${i}`} row={r} side="ask" maxCum={maxCum} />
                 ))}
             </div>
 
@@ -84,14 +114,8 @@ export function OrderBook({snapshot, ethUsd}: Props) {
             </div>
 
             <div>
-                {bids.map((l, i) => (
-                    <Row
-                        key={`b${i}`}
-                        level={l}
-                        side="bid"
-                        maxBase={maxBase}
-                        ethUsd={ethUsd}
-                    />
+                {bidRows.map((r, i) => (
+                    <Row key={`b${i}`} row={r} side="bid" maxCum={maxCum} />
                 ))}
             </div>
         </div>
@@ -99,26 +123,23 @@ export function OrderBook({snapshot, ethUsd}: Props) {
 }
 
 function Row({
-    level,
+    row,
     side,
-    maxBase,
-    ethUsd
+    maxCum
 }: {
-    level: {price: string; base: string; quote: string};
+    row: {
+        price: BigNumber;
+        baseAmt: BigNumber;
+        quoteAmt: BigNumber;
+        usdPrice: BigNumber | null;
+        usdSize: BigNumber | null;
+        cumUsd: BigNumber | null;
+    };
     side: "bid" | "ask";
-    maxBase: number;
-    ethUsd: number | null;
+    maxCum: number;
 }) {
-    // Each level's price = RQRX per RQETH. The inverse (RQETH per RQRX) times
-    // ethUsd gives the USD price of 1 RQRX at that order's level.
-    const price = new BigNumber(level.price);
-    const rqrxUsd =
-        ethUsd !== null && price.gt(0)
-            ? new BigNumber(1).div(price).times(ethUsd)
-            : null;
-
-    const baseNum = parseFloat(level.base);
-    const widthPct = maxBase > 0 ? (baseNum / maxBase) * 100 : 0;
+    const cumN = row.cumUsd ? row.cumUsd.toNumber() : 0;
+    const widthPct = maxCum > 0 ? (cumN / maxCum) * 100 : 0;
     const barColor = side === "bid" ? "bg-accent-bid/10" : "bg-accent-ask/10";
     const priceColor =
         side === "bid" ? "text-accent-bid" : "text-accent-ask";
@@ -131,18 +152,19 @@ function Row({
             />
             <div className="relative grid grid-cols-3 gap-2 px-4 py-1 text-xs font-mono hover:bg-white/[0.02]">
                 <div className={priceColor}>
-                    <div>{fmtAmount(level.price, 4)}</div>
-                    {rqrxUsd && (
-                        <div className="text-[10px] text-text-muted font-normal">
-                            {fmtUSD(rqrxUsd)} / RQRX
-                        </div>
-                    )}
+                    <div>{row.usdPrice ? fmtUSD(row.usdPrice) : "—"}</div>
+                    <div className="text-[10px] text-text-muted font-normal">
+                        {fmtAmount(row.price.toFixed(4), 4)}
+                    </div>
                 </div>
                 <div className="text-right text-text-primary">
-                    {fmtAmount(level.base, 2)}
+                    <div>{row.usdSize ? fmtUSD(row.usdSize) : "—"}</div>
+                    <div className="text-[10px] text-text-muted font-normal">
+                        {fmtAmount(row.baseAmt.toFixed(2), 2)} RQRX
+                    </div>
                 </div>
                 <div className="text-right text-text-secondary">
-                    {fmtAmount(level.quote, 6)}
+                    <div>{row.cumUsd ? fmtUSD(row.cumUsd) : "—"}</div>
                 </div>
             </div>
         </div>
