@@ -10,6 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@babel/runtime": "^7.29.2",
     "@r-squared/rsquared-js": "^6.0.9",
     "@r-squared/rsquared-js-ws": "^6.0.2",
     "bignumber.js": "^11.1.1",
