@@ -15,7 +15,6 @@ import {BalancesPanel} from "./components/BalancesPanel";
 import {OpenOrdersPanel} from "./components/OpenOrdersPanel";
 import {TradeForm, type TradeFormPrefill} from "./components/TradeForm";
 import {SettingsPanel} from "./components/SettingsPanel";
-import {BridgePanel} from "./components/BridgePanel";
 import {WalletPanel} from "./components/WalletPanel";
 import {TermsModal} from "./components/TermsModal";
 import {useEthPrice} from "./hooks/useEthPrice";
@@ -30,7 +29,6 @@ export default function App() {
     const {data: accountData} = useAccountData(session?.name ?? null);
 
     const [showSettings, setShowSettings] = useState(false);
-    const [showBridge, setShowBridge] = useState(false);
     const [showTerms, setShowTerms] = useState(false);
     const [activeTab, setActiveTab] = useState<"wallet" | "trade">("wallet");
     const [tradePrefill, setTradePrefill] = useState<TradeFormPrefill | null>(null);
@@ -76,12 +74,6 @@ export default function App() {
                             }
                         >
                             Trade
-                        </button>
-                        <button
-                            onClick={() => setShowBridge(true)}
-                            className="text-text-muted hover:text-text-primary px-2"
-                        >
-                            Bridge
                         </button>
                         <button
                             onClick={() => setShowSettings(true)}
@@ -174,7 +166,6 @@ export default function App() {
                 open={showSettings}
                 onClose={() => setShowSettings(false)}
             />
-            <BridgePanel open={showBridge} onClose={() => setShowBridge(false)} />
             <TermsModal
                 open={showTerms}
                 mode="view"
