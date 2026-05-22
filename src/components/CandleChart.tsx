@@ -34,31 +34,31 @@ export function CandleChart({base, quote, ethUsd}: Props) {
         if (!containerRef.current) return;
         const chart = createChart(containerRef.current, {
             layout: {
-                background: {color: "#0f1115"},
-                textColor: "#a1a1aa"
+                background: {color: "#0d1217"},
+                textColor: "#9ca3af"
             },
             grid: {
-                vertLines: {color: "#1f2128"},
-                horzLines: {color: "#1f2128"}
+                vertLines: {color: "#1d2932"},
+                horzLines: {color: "#1d2932"}
             },
             timeScale: {
-                borderColor: "#27272a",
+                borderColor: "#1d2932",
                 timeVisible: true,
                 secondsVisible: false
             },
             rightPriceScale: {
-                borderColor: "#27272a"
+                borderColor: "#1d2932"
             },
             crosshair: {mode: 1},
             autoSize: true
         });
         const series = chart.addSeries(CandlestickSeries, {
-            upColor: "#22c55e",
-            downColor: "#ef4444",
-            borderUpColor: "#22c55e",
-            borderDownColor: "#ef4444",
-            wickUpColor: "#22c55e",
-            wickDownColor: "#ef4444",
+            upColor: "#34d399",
+            downColor: "#f87171",
+            borderUpColor: "#34d399",
+            borderDownColor: "#f87171",
+            wickUpColor: "#34d399",
+            wickDownColor: "#f87171",
             priceFormat: {type: "price", precision: 2, minMove: 0.01}
         });
         chartRef.current = chart;

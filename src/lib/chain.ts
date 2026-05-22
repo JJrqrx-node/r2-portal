@@ -153,13 +153,21 @@ export function getMarketHistory(
     startISO: string,
     endISO: string
 ): Promise<MarketHistoryBucket[]> {
-    return dbApi().exec("get_market_history", [
+    // get_market_history lives on the history API, not the database API.
+    // The db API rejects with "method not found" otherwise.
+    return historyApi().exec("get_market_history", [
         baseId,
         quoteId,
         bucketSeconds,
         startISO,
         endISO
     ]);
+}
+
+// Supported bucket sizes from the chain. RQRX exposes:
+// [60, 300, 900, 1800, 3600, 14400, 86400].
+export function getMarketHistoryBuckets(): Promise<number[]> {
+    return historyApi().exec("get_market_history_buckets", []);
 }
 
 // Subscribe to live market events. The chain calls `cb` with an array of
