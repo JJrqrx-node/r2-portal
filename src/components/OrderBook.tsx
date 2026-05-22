@@ -2,16 +2,23 @@ import BigNumber from "bignumber.js";
 import type {MarketSnapshot} from "../hooks/useMarket";
 import {fmtAmount, fmtUSD} from "../lib/format";
 
+export interface OrderBookFill {
+    side: "buy" | "sell";
+    usdPrice: string;
+    usdSize?: string;
+}
+
 interface Props {
     snapshot: MarketSnapshot | null;
     ethUsd: number | null;
+    onFill?: (req: OrderBookFill) => void;
 }
 
 // Order book — USD-first. Each row shows:
 //   Price        — USD per RQRX (large), native RQRX/RQETH ratio (small muted)
 //   Size         — USD value of the RQRX at this level (large), RQRX (small)
 //   Total        — cumulative USD depth from best to this level
-export function OrderBook({snapshot, ethUsd}: Props) {
+export function OrderBook({snapshot, ethUsd, onFill}: Props) {
     if (!snapshot) {
         return (
             <div className="bg-bg-panel border border-bg-border rounded-lg p-6">
@@ -104,7 +111,13 @@ export function OrderBook({snapshot, ethUsd}: Props) {
 
             <div>
                 {askRows.map((r, i) => (
-                    <Row key={`a${i}`} row={r} side="ask" maxCum={maxCum} />
+                    <Row
+                        key={`a${i}`}
+                        row={r}
+                        side="ask"
+                        maxCum={maxCum}
+                        onFill={onFill}
+                    />
                 ))}
             </div>
 
@@ -115,7 +128,13 @@ export function OrderBook({snapshot, ethUsd}: Props) {
 
             <div>
                 {bidRows.map((r, i) => (
-                    <Row key={`b${i}`} row={r} side="bid" maxCum={maxCum} />
+                    <Row
+                        key={`b${i}`}
+                        row={r}
+                        side="bid"
+                        maxCum={maxCum}
+                        onFill={onFill}
+                    />
                 ))}
             </div>
         </div>
@@ -125,7 +144,8 @@ export function OrderBook({snapshot, ethUsd}: Props) {
 function Row({
     row,
     side,
-    maxCum
+    maxCum,
+    onFill
 }: {
     row: {
         price: BigNumber;
@@ -137,6 +157,7 @@ function Row({
     };
     side: "bid" | "ask";
     maxCum: number;
+    onFill?: (req: OrderBookFill) => void;
 }) {
     const cumN = row.cumUsd ? row.cumUsd.toNumber() : 0;
     const widthPct = maxCum > 0 ? (cumN / maxCum) * 100 : 0;
@@ -144,13 +165,47 @@ function Row({
     const priceColor =
         side === "bid" ? "text-accent-bid" : "text-accent-ask";
 
+    // Clicking an ask = taker buy at that price.
+    // Clicking a bid = taker sell at that price.
+    const clickable = !!onFill && !!row.usdPrice;
+    const handleClick = () => {
+        if (!onFill || !row.usdPrice) return;
+        onFill({
+            side: side === "ask" ? "buy" : "sell",
+            usdPrice: row.usdPrice.toFixed(6),
+            usdSize: row.cumUsd ? row.cumUsd.toFixed(2) : undefined
+        });
+    };
+    const handleKey = (e: React.KeyboardEvent) => {
+        if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            handleClick();
+        }
+    };
+
     return (
         <div className="relative">
             <div
                 className={`absolute right-0 top-0 h-full ${barColor}`}
                 style={{width: `${widthPct}%`}}
             />
-            <div className="relative grid grid-cols-3 gap-2 px-4 py-1 text-xs font-mono hover:bg-white/[0.02]">
+            <div
+                role={clickable ? "button" : undefined}
+                tabIndex={clickable ? 0 : undefined}
+                onClick={clickable ? handleClick : undefined}
+                onKeyDown={clickable ? handleKey : undefined}
+                title={
+                    clickable
+                        ? side === "ask"
+                            ? "Click to fill buy at this price (cumulative size)"
+                            : "Click to fill sell at this price (cumulative size)"
+                        : undefined
+                }
+                className={
+                    "relative grid grid-cols-3 gap-2 px-4 py-1 text-xs font-mono hover:bg-white/[0.04] " +
+                    (clickable ? "cursor-pointer select-none" : "")
+                }
+            >
                 <div className={priceColor}>
                     <div>{row.usdPrice ? fmtUSD(row.usdPrice) : "—"}</div>
                     <div className="text-[10px] text-text-muted font-normal">

@@ -13,7 +13,7 @@ import {TradesPanel} from "./components/TradesPanel";
 import {LoginPanel} from "./components/LoginPanel";
 import {BalancesPanel} from "./components/BalancesPanel";
 import {OpenOrdersPanel} from "./components/OpenOrdersPanel";
-import {TradeForm} from "./components/TradeForm";
+import {TradeForm, type TradeFormPrefill} from "./components/TradeForm";
 import {SettingsPanel} from "./components/SettingsPanel";
 import {BridgePanel} from "./components/BridgePanel";
 import {WalletPanel} from "./components/WalletPanel";
@@ -31,6 +31,7 @@ export default function App() {
     const [showSettings, setShowSettings] = useState(false);
     const [showBridge, setShowBridge] = useState(false);
     const [activeTab, setActiveTab] = useState<"wallet" | "trade">("wallet");
+    const [tradePrefill, setTradePrefill] = useState<TradeFormPrefill | null>(null);
 
     const locked = !session;
 
@@ -134,11 +135,19 @@ export default function App() {
                             accountData={accountData}
                             ethUsd={ethUsd}
                             locked={locked}
+                            prefill={tradePrefill}
                         />
                     </div>
 
                     <div className="flex flex-col gap-4 order-3">
-                        <OrderBook snapshot={snapshot} ethUsd={ethUsd} />
+                        <OrderBook
+                            snapshot={snapshot}
+                            ethUsd={ethUsd}
+                            onFill={(p) => {
+                                setActiveTab("trade");
+                                setTradePrefill({...p, nonce: Date.now()});
+                            }}
+                        />
                         <TradesPanel snapshot={snapshot} ethUsd={ethUsd} />
                     </div>
                 </main>

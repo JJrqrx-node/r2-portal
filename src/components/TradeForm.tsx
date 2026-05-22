@@ -17,12 +17,20 @@ import {createLimitOrder, toChainUnits, fromChainUnits} from "../lib/tx";
 import {getSession} from "../lib/wallet";
 import {fmtUSD, fmtAmount} from "../lib/format";
 
+export interface TradeFormPrefill {
+    side: "buy" | "sell";
+    usdPrice: string;
+    usdSize?: string;
+    nonce: number;
+}
+
 interface Props {
     snapshot: MarketSnapshot | null;
     accountData: FullAccount | null;
     ethUsd: number | null;
     locked: boolean;
     onSubmitted?: () => void;
+    prefill?: TradeFormPrefill | null;
 }
 
 type Side = "buy" | "sell";
@@ -37,7 +45,8 @@ export function TradeForm({
     accountData,
     ethUsd,
     locked,
-    onSubmitted
+    onSubmitted,
+    prefill
 }: Props) {
     const [side, setSide] = useState<Side>("buy");
     const [usdPrice, setUsdPrice] = useState("");        // USD per RQRX
@@ -59,6 +68,19 @@ export function TradeForm({
             setUsdPrice(defaultUsdPrice.toFixed(6));
         }
     }, [defaultUsdPrice, usdPrice]);
+
+    // Order-book click prefill. Re-applies on every nonce change so the same
+    // row can be clicked twice. Clears any prior error/success messages so the
+    // user sees a fresh form.
+    useEffect(() => {
+        if (!prefill) return;
+        setSide(prefill.side);
+        setUsdPrice(prefill.usdPrice);
+        if (prefill.usdSize) setUsdAmount(prefill.usdSize);
+        setErr(null);
+        setOkMsg(null);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [prefill?.nonce]);
 
     if (!snapshot) {
         return (
