@@ -64,16 +64,15 @@ export function TradeForm({
     }, [snapshot, ethUsd]);
 
     // Top-of-book USD prices for the "Best offer" shortcut.
-    //   buy  -> use best bid (highest buyer) so the user's buy order matches
-    //           the top resting buy side perspective
-    //   sell -> use best ask (cheapest seller)
-    // Native book price is RQRX/RQETH; convert to USD/RQRX: 1/price * ethUsd.
+    //   buy  RQRX -> use best ask  (asks[0]) - pay the cheapest seller
+    //   sell RQRX -> use best bid  (bids[0]) - take the highest buyer
+    // The chain returns asks[0] as best ask, bids[0] as best bid by
+    // convention (matches the existing OrderBook display logic).
+    // Native book price is RQRX/RQETH; convert to USD/RQRX: 1/native * ethUsd.
     const bestUsdPrice = useMemo(() => {
         if (!snapshot || ethUsd === null) return null;
-        const level =
-            side === "buy"
-                ? snapshot.book.bids[0]
-                : snapshot.book.asks[0];
+        const {asks, bids} = snapshot.book;
+        const level = side === "buy" ? asks[0] : bids[0];
         if (!level) return null;
         const native = new BigNumber(level.price);
         if (native.lte(0)) return null;
@@ -286,12 +285,12 @@ export function TradeForm({
                             <button
                                 type="button"
                                 onClick={() =>
-                                    setUsdPrice(bestUsdPrice.toFixed(6))
+                                    setUsdPrice(bestUsdPrice.toFixed(8))
                                 }
                                 title={
                                     side === "buy"
-                                        ? "Use best bid (highest buyer)"
-                                        : "Use best ask (cheapest seller)"
+                                        ? `Best ask: $${bestUsdPrice.toFixed(8)} (cheapest seller)`
+                                        : `Best bid: $${bestUsdPrice.toFixed(8)} (highest buyer)`
                                 }
                                 className="px-2 py-0.5 text-[10px] font-mono rounded text-accent-primary hover:bg-accent-primary/10 border border-accent-primary/40"
                             >
