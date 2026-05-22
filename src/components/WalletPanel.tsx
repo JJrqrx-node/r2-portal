@@ -288,7 +288,7 @@ export function WalletPanel({accountData, snapshot, ethUsd, locked}: Props) {
                             )}
                             {rows.map(r => (
                                 <option key={r.asset.id} value={r.asset.id}>
-                                    {r.asset.symbol} — bal{" "}
+                                    {r.asset.symbol}{"  "}
                                     {fmtAmount(
                                         r.amount.toFixed(
                                             Math.min(r.asset.precision, 8)
