@@ -13,12 +13,25 @@
 // memory while the wallet is unlocked.
 
 import {Aes, PrivateKey, PublicKey, key as keyUtils} from "@r-squared/rsquared-js";
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-// Use the browser-friendly bundle path (lzma/src/lzma-d-min.js) to avoid the package entry's node "path" import.
-// @ts-ignore - no types for this internal path
-import * as lzmaModule from "lzma/src/lzma-d-min.js";
 import {sha256} from "./hash";
 import {getAccount, RQRX_CHAIN_ID} from "./chain";
+
+// lzma is loaded lazily — the browser bundle assigns to self.LZMA_WORKER at
+// module-eval time, which throws if loaded eagerly under Rolldown ESM. We
+// pre-shim the global and dynamically import only when a .bin file is being
+// decoded.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function loadLzma(): Promise<any> {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const g: any = globalThis as any;
+    if (!g.LZMA_WORKER) g.LZMA_WORKER = {};
+    if (!g.LZMA) g.LZMA = g.LZMA || undefined;
+    // @ts-ignore - no types for this internal path
+    const mod = await import("lzma/src/lzma-d-min.js");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const m: any = mod;
+    return m.default || m.LZMA || g.LZMA || g.LZMA_WORKER || m;
+}
 
 export type KeyRole = "active" | "owner" | "memo";
 
@@ -194,6 +207,7 @@ export async function recoverFromBinFile(
         throw new Error("Wrong password for this .bin file");
     }
 
+    const lzmaModule = await loadLzma();
     const walletJson = await new Promise<string>((resolve, reject) => {
         try {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
