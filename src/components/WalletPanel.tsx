@@ -51,14 +51,22 @@ export function WalletPanel({accountData, snapshot, ethUsd, locked}: Props) {
     // Resolve every asset in the balances list so we can show the user
     // every token they hold, not just the market pair.
     const [assetMap, setAssetMap] = useState<Record<string, AssetInfo>>({});
+    // Stable key over balances so the effect only refires when the actual
+    // set of asset_ids changes — not every 4s poll.
+    const balanceIdsKey = useMemo(() => {
+        if (!accountData?.balances?.length) return "";
+        return Array.from(
+            new Set(accountData.balances.map(b => b.asset_id))
+        )
+            .sort()
+            .join(",");
+    }, [accountData?.balances]);
     useEffect(() => {
-        if (!accountData?.balances?.length) {
+        if (!balanceIdsKey) {
             setAssetMap({});
             return;
         }
-        const ids = Array.from(
-            new Set(accountData.balances.map(b => b.asset_id))
-        );
+        const ids = balanceIdsKey.split(",");
         let cancelled = false;
         getAssetsByIds(ids)
             .then(m => {
@@ -70,7 +78,7 @@ export function WalletPanel({accountData, snapshot, ethUsd, locked}: Props) {
         return () => {
             cancelled = true;
         };
-    }, [accountData?.balances]);
+    }, [balanceIdsKey]);
 
     const rqrxUsd = useMemo(
         () => rqrxUsdFrom(snapshot, ethUsd),
@@ -216,9 +224,13 @@ export function WalletPanel({accountData, snapshot, ethUsd, locked}: Props) {
                 <div className="border-t border-bg-border my-4" />
                 {!accountData ? (
                     <div className="text-text-muted text-sm">Loading…</div>
-                ) : rows.length === 0 ? (
+                ) : (accountData.balances?.length ?? 0) === 0 ? (
                     <div className="text-text-muted text-sm">
                         This account holds no assets yet.
+                    </div>
+                ) : rows.length === 0 ? (
+                    <div className="text-text-muted text-sm">
+                        Loading asset metadata…
                     </div>
                 ) : (
                     <ul className="space-y-3">

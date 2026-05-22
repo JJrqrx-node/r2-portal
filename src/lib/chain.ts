@@ -193,9 +193,21 @@ export async function getRecentTrades(
 
 // --- Accounts -------------------------------------------------------------
 
+// Normalized to match the rest of the app, which uses {asset_id, amount}
+// throughout (e.g. transfer ops). The raw chain object that comes back from
+// get_full_accounts uses {asset_type, balance}; getFullAccount() rewrites it.
 export interface AccountBalance {
     asset_id: string;
     amount: string;
+}
+
+interface RawAccountBalance {
+    id?: string;
+    owner?: string;
+    asset_type?: string;
+    balance?: string | number;
+    asset_id?: string;
+    amount?: string | number;
 }
 
 export interface LimitOrder {
@@ -224,11 +236,19 @@ export async function getFullAccount(
     if (!raw?.length) return null;
     // get_full_accounts returns [[key, value], ...]
     const entry = raw[0][1];
+    // The chain emits each balance as {id, owner, asset_type, balance,
+    // maintenance_flag}. The rest of the app (transfer ops, render code)
+    // uses {asset_id, amount}, so we normalize once here.
+    const rawBalances: RawAccountBalance[] = entry.balances || [];
+    const balances: AccountBalance[] = rawBalances.map(b => ({
+        asset_id: b.asset_id ?? b.asset_type ?? "",
+        amount: String(b.amount ?? b.balance ?? "0")
+    }));
     return {
+        ...entry,
         account: entry.account,
-        balances: entry.balances || [],
-        limit_orders: entry.limit_orders || [],
-        ...entry
+        balances, // normalized {asset_id, amount} — spread above is overwritten
+        limit_orders: entry.limit_orders || []
     };
 }
 
