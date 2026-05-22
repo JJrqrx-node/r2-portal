@@ -54,7 +54,18 @@ export function TradesPanel({snapshot, ethUsd}: Props) {
     }
 
     const {base, quote, trades} = snapshot;
-    const rows = (trades || [])
+    // The chain emits two fill ops per trade — one for the maker, one for
+    // the taker — with identical fill_price and time. Keep only the taker
+    // side so each trade appears once and the side color reflects the
+    // direction that actually moved the market.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const takerOnly = (trades || []).filter((t: any) => {
+        const op = t?.op || t;
+        // If is_maker is missing fall back to including the row (be permissive
+        // rather than show an empty list on chains that don't tag it).
+        return op?.is_maker !== true;
+    });
+    const rows = takerOnly
         .map(t => normalizeTrade(t, base.id, quote.id, base.precision, quote.precision))
         .filter((x): x is NonNullable<ReturnType<typeof normalizeTrade>> => x !== null)
         .slice(0, 40);
