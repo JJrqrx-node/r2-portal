@@ -21,6 +21,7 @@ import {
     type DerivedKeys
 } from "../lib/signup";
 import {unlockWithBrainKey} from "../lib/wallet";
+import {TermsModal, hasAcceptedTerms} from "./TermsModal";
 
 type Step = "form" | "creating" | "reveal";
 
@@ -57,11 +58,17 @@ export function SignupPanel({onDone}: SignupPanelProps) {
         }
     };
 
+    const [termsOpen, setTermsOpen] = useState(false);
+
     const create = async () => {
         setErr(null);
         const nameErr = validateAccountName(name);
         if (nameErr) {
             setNameError(nameErr);
+            return;
+        }
+        if (!hasAcceptedTerms()) {
+            setTermsOpen(true);
             return;
         }
         setBusy(true);
@@ -312,7 +319,28 @@ export function SignupPanel({onDone}: SignupPanelProps) {
                     sync, or transmit them. If you lose your brain key, the
                     account is unrecoverable.
                 </div>
+                <div className="pt-1">
+                    By creating a wallet you accept the{" "}
+                    <button
+                        type="button"
+                        onClick={() => setTermsOpen(true)}
+                        className="text-accent-primary hover:underline"
+                    >
+                        Terms &amp; Risk Disclosure
+                    </button>
+                    .
+                </div>
             </div>
+            <TermsModal
+                open={termsOpen}
+                mode="ack"
+                onClose={() => setTermsOpen(false)}
+                onAccept={() => {
+                    setTermsOpen(false);
+                    // re-run create now that terms are accepted
+                    void create();
+                }}
+            />
         </div>
     );
 }

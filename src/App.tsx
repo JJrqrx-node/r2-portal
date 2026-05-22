@@ -17,6 +17,7 @@ import {TradeForm, type TradeFormPrefill} from "./components/TradeForm";
 import {SettingsPanel} from "./components/SettingsPanel";
 import {BridgePanel} from "./components/BridgePanel";
 import {WalletPanel} from "./components/WalletPanel";
+import {TermsModal} from "./components/TermsModal";
 import {useEthPrice} from "./hooks/useEthPrice";
 import {useMarket} from "./hooks/useMarket";
 import {useWallet} from "./hooks/useWallet";
@@ -30,6 +31,7 @@ export default function App() {
 
     const [showSettings, setShowSettings] = useState(false);
     const [showBridge, setShowBridge] = useState(false);
+    const [showTerms, setShowTerms] = useState(false);
     const [activeTab, setActiveTab] = useState<"wallet" | "trade">("wallet");
     const [tradePrefill, setTradePrefill] = useState<TradeFormPrefill | null>(null);
 
@@ -173,6 +175,33 @@ export default function App() {
                 onClose={() => setShowSettings(false)}
             />
             <BridgePanel open={showBridge} onClose={() => setShowBridge(false)} />
+            <TermsModal
+                open={showTerms}
+                mode="view"
+                onClose={() => setShowTerms(false)}
+            />
+            <footer className="border-t border-bg-border bg-bg-panel px-6 py-2 text-[10px] text-text-muted flex items-center justify-between flex-wrap gap-2">
+                <div>
+                    R2 DEX — independent interface to the R-Squared chain. Not
+                    a custodian. Self-custody only.
+                </div>
+                <div className="flex items-center gap-3">
+                    <button
+                        onClick={() => setShowTerms(true)}
+                        className="hover:text-text-primary"
+                    >
+                        Terms &amp; Risk
+                    </button>
+                    <a
+                        href="https://portal.rsquared.digital/deposit/new"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="hover:text-text-primary"
+                    >
+                        Official Bridge
+                    </a>
+                </div>
+            </footer>
         </div>
     );
 }

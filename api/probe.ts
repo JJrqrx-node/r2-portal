@@ -46,9 +46,21 @@ async function tryStep(
 }
 
 export default async function handler(
-    _req: VercelReq,
+    req: VercelReq,
     res: VercelRes
 ): Promise<void> {
+    // Gate behind a debug token to prevent recon. Returns 404 unless a valid
+    // x-debug-token header is supplied that matches PROBE_DEBUG_TOKEN env var.
+    // If the env var is unset, the endpoint is fully disabled.
+    const expected = process.env.PROBE_DEBUG_TOKEN;
+    const supplied = req.headers["x-debug-token"];
+    const suppliedStr = Array.isArray(supplied) ? supplied[0] : supplied;
+    if (!expected || !suppliedStr || suppliedStr !== expected) {
+        res.setHeader("Cache-Control", "no-store");
+        res.status(404).json({error: "Not Found"});
+        return;
+    }
+
     const steps: StepResult[] = [];
 
     steps.push(await tryStep("node-version", () => process.version));
