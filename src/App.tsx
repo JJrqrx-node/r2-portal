@@ -40,15 +40,17 @@ export default function App() {
             <header className="border-b border-bg-border bg-bg-panel">
                 <div className="px-6 py-3 flex items-center justify-between flex-wrap gap-2">
                     <div className="flex items-center gap-3">
-                        <div className="w-7 h-7 rounded-md bg-gradient-to-br from-accent-primary to-amber-700 flex items-center justify-center font-bold text-bg-base text-sm">
-                            R
+                        <div className="w-7 h-7 rounded-md bg-gradient-to-br from-accent-primary to-amber-700 flex items-center justify-center font-bold text-bg-base text-sm leading-none">
+                            <span>
+                                R<sup className="text-[9px]">2</sup>
+                            </span>
                         </div>
                         <div>
                             <div className="text-text-primary font-semibold leading-tight">
-                                R-Squared DEX
+                                R2 DEX
                             </div>
                             <div className="text-text-muted text-[10px] uppercase tracking-wider">
-                                Trade · USD overlay
+                                Built by JJrqrx
                             </div>
                         </div>
                     </div>
