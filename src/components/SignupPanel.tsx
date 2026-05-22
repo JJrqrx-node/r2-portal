@@ -228,7 +228,7 @@ export function SignupPanel({onDone}: SignupPanelProps) {
                 <button
                     disabled={!saved || unlocking}
                     onClick={finish}
-                    className="w-full bg-accent-primary text-bg-base font-semibold py-1.5 rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed hover:bg-amber-400"
+                    className="w-full bg-accent-primary text-bg-base font-semibold py-1.5 rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed hover:bg-emerald-400"
                 >
                     {unlocking ? "Signing in…" : "Continue to wallet"}
                 </button>
@@ -289,7 +289,7 @@ export function SignupPanel({onDone}: SignupPanelProps) {
                 <button
                     disabled={busy || !name || !!nameError}
                     onClick={create}
-                    className="w-full bg-accent-primary text-bg-base font-semibold py-1.5 rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed hover:bg-amber-400"
+                    className="w-full bg-accent-primary text-bg-base font-semibold py-1.5 rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed hover:bg-emerald-400"
                 >
                     {busy ? "Working…" : "Generate wallet"}
                 </button>

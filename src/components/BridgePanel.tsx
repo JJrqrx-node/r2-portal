@@ -30,8 +30,8 @@ export function BridgePanel({open, onClose}: Props) {
                 </div>
                 <div className="p-5 space-y-4 text-sm">
                     <p className="text-text-secondary">
-                        The R-Squared bridge (EES) lets you move native ETH and
-                        ERC-20s onto the RQRX chain as <span className="font-mono text-text-primary">RQETH</span> 1:1 (and back).
+                        The R-Squared bridge (EES) lets you move native ETH
+                        onto the RQRX chain as <span className="font-mono text-text-primary">RQETH</span> 1:1 (and back).
                     </p>
                     <ul className="text-text-secondary text-xs space-y-1 list-disc list-inside">
                         <li>Deposits require an account-specific bridge address from the EES backend.</li>
@@ -43,12 +43,12 @@ export function BridgePanel({open, onClose}: Props) {
                             Use the official bridge UI
                         </div>
                         <a
-                            href="https://portal.rsquared.digital/deposit-withdraw"
+                            href="https://portal.rsquared.digital/deposit/new"
                             target="_blank"
                             rel="noopener noreferrer"
                             className="text-accent-primary hover:underline font-mono break-all"
                         >
-                            portal.rsquared.digital/deposit-withdraw
+                            portal.rsquared.digital/deposit/new
                         </a>
                     </div>
                     <div className="text-text-muted text-[11px] leading-relaxed">

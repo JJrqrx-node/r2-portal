@@ -5,16 +5,17 @@ export default {
         extend: {
             colors: {
                 bg: {
-                    base: "#0a0b0d",
-                    panel: "#111317",
-                    elevated: "#161a1f",
-                    border: "#1f242c"
+                    base: "#06080a",
+                    panel: "#0d1217",
+                    elevated: "#131a21",
+                    border: "#1d2932"
                 },
                 accent: {
-                    bid: "#22c55e",
-                    ask: "#ef4444",
+                    bid: "#34d399",
+                    ask: "#f87171",
                     neutral: "#9ca3af",
-                    primary: "#f59e0b"
+                    primary: "#10b981",
+                    primaryDark: "#047857"
                 },
                 text: {
                     primary: "#e5e7eb",

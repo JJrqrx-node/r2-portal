@@ -137,7 +137,7 @@ function ReturningPanel({
                 <button
                     type="submit"
                     disabled={busy || passphrase.length < 1}
-                    className="w-full bg-accent-primary text-bg-base font-semibold py-1.5 rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed hover:bg-amber-400"
+                    className="w-full bg-accent-primary text-bg-base font-semibold py-1.5 rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed hover:bg-emerald-400"
                 >
                     {busy ? "Unlocking…" : "Unlock"}
                 </button>
@@ -316,7 +316,7 @@ function FreshPanel({
                         <button
                             type="submit"
                             disabled={busy || !name || !brainkey}
-                            className="w-full bg-accent-primary text-bg-base font-semibold py-1.5 rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed hover:bg-amber-400"
+                            className="w-full bg-accent-primary text-bg-base font-semibold py-1.5 rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed hover:bg-emerald-400"
                         >
                             {busy ? "Verifying on chain…" : "Sign in"}
                         </button>

@@ -73,7 +73,7 @@ export function SettingsPanel({open, onClose}: Props) {
                     <button
                         onClick={apply}
                         disabled={busy}
-                        className="w-full bg-accent-primary text-bg-base font-semibold py-1.5 rounded text-sm disabled:opacity-50 hover:bg-amber-400"
+                        className="w-full bg-accent-primary text-bg-base font-semibold py-1.5 rounded text-sm disabled:opacity-50 hover:bg-emerald-400"
                     >
                         {busy ? "Reconnecting…" : "Apply & reload"}
                     </button>

@@ -363,7 +363,7 @@ export function WalletPanel({accountData, snapshot, ethUsd, locked}: Props) {
                         type="button"
                         onClick={onSend}
                         disabled={sending || rows.length === 0}
-                        className="w-full bg-accent-primary hover:bg-amber-500 text-bg-base font-semibold py-2.5 rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                        className="w-full bg-accent-primary hover:bg-emerald-400 text-bg-base font-semibold py-2.5 rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                     >
                         {sending ? "Sending…" : "Send"}
                     </button>

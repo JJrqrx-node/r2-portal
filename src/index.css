@@ -9,7 +9,7 @@
 html, body, #root {
     height: 100%;
     margin: 0;
-    background-color: #0a0b0d;
+    background-color: #06080a;
     color: #e5e7eb;
     font-family: Inter, system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
@@ -24,9 +24,9 @@ html, body, #root {
     background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-    background: #1f242c;
+    background: #1d2932;
     border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-    background: #2a3038;
+    background: #28394a;
 }
