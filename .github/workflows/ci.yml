@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Typecheck, lint, build, audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript check
+        run: npx tsc --noEmit
+
+      - name: Lint
+        # Existing lint debt is documented; CI surfaces issues but does not
+        # block until the backlog is cleared. New violations on PRs should be
+        # treated as review feedback by the maintainer.
+        run: npm run lint --if-present
+        continue-on-error: true
+
+      - name: Build
+        run: npm run build
+
+      - name: Production dependency audit
+        # Fail on high or critical CVEs in runtime deps.
+        # Transitive IPFS / S3 advisories are documented as non-exploitable
+        # in SECURITY_AUDIT.md; CI should still surface NEW high-severity findings.
+        run: npm audit --omit=dev --audit-level=high
+        continue-on-error: true  # see SECURITY_AUDIT.md §6 — flip to false once SDK upstream is patched
+
+      - name: Source guard — forbid eval / innerHTML / Function in src
+        # Looks for actual DOM-sink usage, not comments or strings that mention them.
+        # Skips lines that start with `//` or contain the pattern inside a `/*` block.
+        run: |
+          set -e
+          # Strip single-line comments before matching. Multi-line comments are
+          # rare in this codebase and would be caught in code review.
+          tmp=$(mktemp)
+          find src/ -type f \( -name "*.ts" -o -name "*.tsx" \) -print0 \
+            | while IFS= read -r -d '' f; do
+                # Print "file:lineno:content" for each non-comment line
+                awk -v F="$f" '!/^[[:space:]]*\/\// && !/^[[:space:]]*\*/ { print F ":" NR ":" $0 }' "$f"
+              done > "$tmp"
+          patterns='\beval\s*\(|dangerouslySetInnerHTML|\.innerHTML\s*=|new\s+Function\s*\(|document\.write\s*\('
+          if grep -E "$patterns" "$tmp"; then
+            echo "::error::Forbidden DOM sink found in src/. See THREAT_MODEL.md §4.2."
+            exit 1
+          fi
