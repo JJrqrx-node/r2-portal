@@ -114,7 +114,7 @@ export function TradesPanel({snapshot, ethUsd}: Props) {
                                 </div>
                             </div>
                             <div className="text-right text-text-primary">
-                                <div>{usdSize ? fmtUSDFixed(usdSize, 3) : "—"}</div>
+                                <div>{usdSize ? fmtUSDFixed(usdSize, 2) : "—"}</div>
                                 <div className="text-[10px] text-text-muted font-normal">
                                     {fmtAmount(r.baseAmt.toFixed(0), 0)} RQRX
                                 </div>

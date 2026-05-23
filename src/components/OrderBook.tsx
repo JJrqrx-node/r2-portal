@@ -297,7 +297,7 @@ function Row({
                 </div>
                 <div className="text-right">
                     <div className="text-text-primary text-sm">
-                        {row.usdSize ? fmtUSDFixed(row.usdSize, 3) : "—"}
+                        {row.usdSize ? fmtUSDFixed(row.usdSize, 2) : "—"}
                     </div>
                     <div className="text-[10px] text-text-muted">
                         {fmtAmount(row.baseAmt.toFixed(0), 0)} RQRX
@@ -337,13 +337,13 @@ function Row({
                     </div>
                 </div>
                 <div className="text-right text-text-primary">
-                    <div>{row.usdSize ? fmtUSDFixed(row.usdSize, 3) : "—"}</div>
+                    <div>{row.usdSize ? fmtUSDFixed(row.usdSize, 2) : "—"}</div>
                     <div className="text-[10px] text-text-muted font-normal">
                         {fmtAmount(row.baseAmt.toFixed(0), 0)} RQRX
                     </div>
                 </div>
                 <div className="text-right text-text-secondary">
-                    <div>{row.cumUsd ? fmtUSDFixed(row.cumUsd, 3) : "—"}</div>
+                    <div>{row.cumUsd ? fmtUSDFixed(row.cumUsd, 2) : "—"}</div>
                 </div>
             </div>
         </div>
