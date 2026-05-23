@@ -44,6 +44,25 @@ const TURNSTILE_SECRET = process.env.TURNSTILE_SECRET || "";
 const TURNSTILE_VERIFY_URL =
     "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
+// Shared secret allowing the R2 Wallet Chrome extension to bypass Turnstile.
+// Constant-time compared in the handler. Distribution-side note: the value
+// ships inside the extension bundle, so anyone who unzips the .crx can read
+// it. Its purpose is not anti-replay — abuse protection still comes from the
+// per-IP rate limiter and the jj-r2 RQRX balance ceiling. It's there to keep
+// the public web form behind Turnstile while letting the extension register
+// directly without prompting users to visit r2dex.io.
+const EXTENSION_KEY = process.env.EXTENSION_KEY || "";
+
+function constantTimeEqual(a: string, b: string): boolean {
+    if (typeof a !== "string" || typeof b !== "string") return false;
+    if (a.length !== b.length) return false;
+    let out = 0;
+    for (let i = 0; i < a.length; i++) {
+        out |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    }
+    return out === 0;
+}
+
 // --- Turnstile verification ----------------------------------------------
 // Verifies a Cloudflare Turnstile token against the siteverify endpoint.
 // Only enforced when TURNSTILE_SECRET is configured in the environment; if
@@ -253,7 +272,10 @@ export default async function handler(
     if (req.method === "OPTIONS") {
         res.setHeader("Access-Control-Allow-Origin", "*");
         res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-        res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+        res.setHeader(
+            "Access-Control-Allow-Headers",
+            "Content-Type, X-Extension-Key"
+        );
         res.status(204).end();
         return;
     }
@@ -305,6 +327,20 @@ export default async function handler(
     const memo_key = String(body.memo_key || active_key).trim();
     const turnstile_token = String(body.turnstile_token || "").trim();
 
+    // Trusted-extension bypass for Turnstile. Pulled from either the
+    // X-Extension-Key header (preferred) or the JSON body for environments
+    // that strip custom headers.
+    const headerKeyRaw = req.headers["x-extension-key"];
+    const headerKey = Array.isArray(headerKeyRaw)
+        ? headerKeyRaw[0] || ""
+        : headerKeyRaw || "";
+    const bodyKey = String(body.extension_key || "");
+    const presentedKey = String(headerKey || bodyKey).trim();
+    const isTrustedExtension =
+        EXTENSION_KEY.length > 0 &&
+        presentedKey.length > 0 &&
+        constantTimeEqual(presentedKey, EXTENSION_KEY);
+
     for (const err of [
         validateName(name),
         validatePub(owner_key, "owner_key"),
@@ -319,14 +355,17 @@ export default async function handler(
 
     // Cloudflare Turnstile bot-check. Fails closed when TURNSTILE_SECRET is
     // set. When the secret is absent, this is a no-op so the same build
-    // works both before and after secret provisioning.
-    const tsRes = await verifyTurnstile(turnstile_token, ip);
-    if (!tsRes.ok) {
-        res.status(403).json({
-            ok: false,
-            error: tsRes.error || "bot check failed"
-        });
-        return;
+    // works both before and after secret provisioning. Skipped entirely for
+    // requests that present a valid EXTENSION_KEY.
+    if (!isTrustedExtension) {
+        const tsRes = await verifyTurnstile(turnstile_token, ip);
+        if (!tsRes.ok) {
+            res.status(403).json({
+                ok: false,
+                error: tsRes.error || "bot check failed"
+            });
+            return;
+        }
     }
 
     try {
