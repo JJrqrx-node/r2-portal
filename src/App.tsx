@@ -37,7 +37,7 @@ export default function App() {
     // gate is the wallet identity itself. Users not on the allowlist never
     // see the tab, the BridgePanel never mounts, and EES /settings never
     // fires from their browser.
-    const BRIDGE_ALLOWLIST = ["jj-test2"];
+    const BRIDGE_ALLOWLIST = ["jj-test3"];
     const bridgeEnabled =
         !!session?.name && BRIDGE_ALLOWLIST.includes(session.name);
     const [activeTab, setActiveTab] = useState<"wallet" | "trade" | "bridge">(
