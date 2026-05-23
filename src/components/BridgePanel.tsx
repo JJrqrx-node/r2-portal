@@ -50,6 +50,7 @@ import {
     requestAccounts
 } from "../lib/bridge/walletConnect";
 import {createHtlc, redeemHtlc, toChainUnits, fromChainUnits} from "../lib/tx";
+import {findHtlcByHashlock} from "../lib/chain";
 
 // --- constants -------------------------------------------------------------
 
@@ -593,7 +594,7 @@ function JobRow({
     job: j,
     settings,
     provider,
-    ethAddress: _ethAddress,
+    ethAddress,
     session
 }: {
     job: job.BridgeJobPublic;
@@ -603,10 +604,63 @@ function JobRow({
     session: NonNullable<ReturnType<typeof useWallet>["session"]>;
 }) {
     const [acting, setActing] = useState(false);
+    const [refunding, setRefunding] = useState(false);
+    const [refundTx, setRefundTx] = useState<string | null>(null);
+    const [confirmAbort, setConfirmAbort] = useState(false);
     const [err, setErr] = useState<string | null>(null);
 
     const timelockSeconds = j.timelockUnix - Math.floor(Date.now() / 1000);
     const expired = timelockSeconds <= 0;
+
+    // "User has funds locked on-chain that need either a redeem (happy path)
+    // or a refund (after timelock)." True for any phase past the initial lock
+    // until the bridge fully settles or refunds.
+    const fundsAtRisk =
+        // Withdraw: user RQETH locked from rsq_htlc_pending onward
+        (j.direction === "withdraw" &&
+            j.phase !== "created" &&
+            j.phase !== "withdraw:secret_saved" &&
+            j.phase !== "withdraw:complete" &&
+            j.phase !== "refunded") ||
+        // Deposit: user ETH locked once newContract has gone on-chain
+        (j.direction === "deposit" &&
+            (j.phase === "deposit:eth_htlc_pending" ||
+                j.phase === "deposit:eth_htlc_confirming" ||
+                j.phase === "deposit:eth_htlc_confirmed" ||
+                j.phase === "deposit:rsq_htlc_waiting" ||
+                j.phase === "deposit:rsq_htlc_ready" ||
+                j.phase === "deposit:rsq_redeem_pending"));
+
+    // Deposit-side ETH refund is a real on-chain action the user signs.
+    // Withdraw-side R-Squared HTLC auto-refunds when claim_period expires
+    // (the chain returns funds to `from` automatically — no action needed).
+    const canEthRefund =
+        j.direction === "deposit" &&
+        expired &&
+        !!j.ethContractId &&
+        !!provider &&
+        !!ethAddress;
+
+    const onEthRefund = useCallback(async () => {
+        if (!provider || !ethAddress || !j.ethContractId) return;
+        setErr(null);
+        setRefunding(true);
+        try {
+            const contractAddress = settings.deposit_contract_address;
+            const txHash = await eth.refund(
+                provider,
+                ethAddress,
+                contractAddress,
+                j.ethContractId
+            );
+            setRefundTx(txHash);
+            await job.updateJob(j.id, {phase: "refunded"});
+        } catch (e) {
+            setErr(formatChainError(e));
+        } finally {
+            setRefunding(false);
+        }
+    }, [provider, ethAddress, j.ethContractId, j.id, settings.deposit_contract_address]);
 
     const onAction = useCallback(async () => {
         setErr(null);
@@ -679,22 +733,131 @@ function JobRow({
                         {acting ? "Working..." : nextActionLabel(j)}
                     </button>
                 )}
+                {canEthRefund && (
+                    <button
+                        onClick={onEthRefund}
+                        disabled={refunding}
+                        className="bg-accent-primary text-bg-base text-xs font-semibold px-3 py-1.5 rounded disabled:opacity-50"
+                    >
+                        {refunding ? "Refunding..." : "Refund ETH"}
+                    </button>
+                )}
                 <button
-                    onClick={() => void job.removeJob(j.id)}
+                    onClick={() => {
+                        if (fundsAtRisk && !expired) {
+                            setConfirmAbort(true);
+                        } else {
+                            void job.removeJob(j.id);
+                        }
+                    }}
                     className="text-xs text-text-muted hover:text-accent-ask ml-auto"
                 >
                     abort
                 </button>
             </div>
 
-            {/* If aborted with funds on chain, user can refund after timelock */}
-            {expired && !isComplete(j) && (
-                <div className="text-[10px] text-text-muted mt-2 leading-relaxed">
-                    If you have funds locked on the Ethereum side that did not
-                    settle, you can call <code>refund</code> directly on the
-                    HTLC contract using your wallet. Hashlock:{" "}
-                    <span className="font-mono">{shortHash(j.hashlockHex)}</span>
-                    .
+            {/* Confirm-abort warning: surfaces the refund timeline so users
+                know what to expect before walking away from locked funds. */}
+            {confirmAbort && (
+                <div className="mt-3 border border-accent-ask/40 bg-accent-ask/5 rounded p-3 text-[11px] leading-relaxed">
+                    <div className="font-semibold text-accent-ask mb-1">
+                        Are you sure?
+                    </div>
+                    {j.direction === "withdraw" ? (
+                        <div className="text-text-muted">
+                            Your RQETH is locked on R-Squared in HTLC{" "}
+                            <span className="font-mono">
+                                {j.rsqHtlcId ?? ""}
+                            </span>
+                            . If you abort, the chain will{" "}
+                            <span className="text-text-primary">
+                                automatically refund your RQETH to your account
+                                in {formatDuration(timelockSeconds)}
+                            </span>{" "}
+                            (when the timelock expires at{" "}
+                            {new Date(
+                                j.timelockUnix * 1000
+                            ).toLocaleString()}
+                            ). No further action is needed from you. The
+                            R-Squared chain fee already paid is not refundable.
+                        </div>
+                    ) : (
+                        <div className="text-text-muted">
+                            Your ETH is locked in the deposit HTLC on Ethereum.
+                            After the timelock expires in{" "}
+                            <span className="text-text-primary">
+                                {formatDuration(timelockSeconds)}
+                            </span>{" "}
+                            (at{" "}
+                            {new Date(
+                                j.timelockUnix * 1000
+                            ).toLocaleString()}
+                            ), come back here and click{" "}
+                            <span className="text-text-primary">Refund ETH</span>{" "}
+                            to sign the refund transaction with your wallet.
+                            Ethereum gas already paid is not refundable.
+                        </div>
+                    )}
+                    <div className="flex items-center gap-2 mt-3">
+                        <button
+                            onClick={() => {
+                                setConfirmAbort(false);
+                                void job.removeJob(j.id);
+                            }}
+                            className="bg-accent-ask/80 text-bg-base text-xs font-semibold px-3 py-1.5 rounded"
+                        >
+                            Abort anyway
+                        </button>
+                        <button
+                            onClick={() => setConfirmAbort(false)}
+                            className="text-xs text-text-muted"
+                        >
+                            Keep going
+                        </button>
+                    </div>
+                </div>
+            )}
+
+            {/* Timelock-expired help text */}
+            {expired && !isComplete(j) && j.phase !== "refunded" && (
+                <div className="text-[11px] text-text-muted mt-3 leading-relaxed border border-bg-border rounded p-3">
+                    {j.direction === "withdraw" ? (
+                        <>
+                            The HTLC timelock has expired. The R-Squared chain
+                            should auto-refund your RQETH to{" "}
+                            <span className="font-mono">
+                                {j.rsquaredAccount}
+                            </span>{" "}
+                            within a few minutes if EES did not redeem in time.
+                            Check your account balance — no further action is
+                            needed from you.
+                        </>
+                    ) : (
+                        <>
+                            The HTLC timelock has expired. Click{" "}
+                            <span className="text-text-primary">Refund ETH</span>{" "}
+                            above to recover your locked ETH back to{" "}
+                            <span className="font-mono">
+                                {shortHash(j.ethAddress)}
+                            </span>
+                            . This is a single MetaMask signature; you pay only
+                            Ethereum gas.
+                        </>
+                    )}
+                </div>
+            )}
+
+            {refundTx && (
+                <div className="text-[10px] text-accent-primary mt-2">
+                    Refund tx submitted:{" "}
+                    <a
+                        href={explorerEthTx(refundTx)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-accent-primary hover:underline font-mono"
+                    >
+                        {shortHash(refundTx)}
+                    </a>
                 </div>
             )}
         </div>
@@ -828,12 +991,17 @@ async function runDepositStep1(
     amountWei: bigint
 ): Promise<void> {
     // Tell EES we intend to deposit (so it knows the hashlock and prepares the
-    // R-Squared HTLC mirror).
-    await ees.submitDeposit({
+    // R-Squared HTLC mirror). EES returns a sessionId which is the key for
+    // every subsequent status poll — if we lose it we cannot ask EES about
+    // the request anymore.
+    const sessionId = await ees.submitDeposit({
         rsquaredAccount: j.rsquaredAccount,
         hashLock: secret.hashlockHex
     });
-    await job.updateJob(j.id, {phase: "deposit:ees_submitted"});
+    await job.updateJob(j.id, {
+        phase: "deposit:ees_submitted",
+        eesSessionId: sessionId
+    });
 
     // Submit the ETH HTLC.
     const fee = await eth.getFee(provider, settings.deposit_contract_address);
@@ -897,14 +1065,20 @@ async function runWithdrawStep1(
     });
 
     // Tell EES so it picks up the HTLC and creates the matching ETH HTLC.
-    await ees.submitWithdraw({
+    // EES returns a sessionId which is required for status polling. If the
+    // POST succeeds but no sessionId comes back, submitWithdraw throws —
+    // we surface that as an error rather than silently advancing.
+    const sessionId = await ees.submitWithdraw({
         rsquaredAccount: j.rsquaredAccount,
         amountToPayInRQETH: rqethAmount,
         addressOfUserInEthereum: ethAddress,
         withdrawalFeeAmount: feeChain,
         withdrawalFeeCurrency: "RQETH"
     });
-    await job.updateJob(j.id, {phase: "withdraw:rsq_htlc_confirmed"});
+    await job.updateJob(j.id, {
+        phase: "withdraw:rsq_htlc_confirmed",
+        eesSessionId: sessionId
+    });
 }
 
 // --- state machine: poller advances jobs through wait phases ---------------
@@ -937,20 +1111,22 @@ async function advanceJob(
         }
         case "deposit:eth_htlc_confirmed":
         case "deposit:rsq_htlc_waiting": {
-            // Poll EES for the R-Squared HTLC mirror to appear.
-            // The official portal looks up the deposit by hashlock; we do the
-            // same. When the EES has created the matching HTLC, the user can
-            // redeem on R-Squared.
+            // Poll the R-Squared chain directly for the matching HTLC. EES
+            // creates an HTLC where `to` is the user, with the same hashlock
+            // we registered when calling POST /deposit. Once we see it, the
+            // user can redeem with the preimage.
+            if (!accountId) return;
             await job.updateJob(j.id, {phase: "deposit:rsq_htlc_waiting"});
-            // The EES doesn't have a public endpoint we can authoritatively
-            // probe for "rsquared HTLC ready". We instead leave it to the
-            // user to click "Redeem RQETH" once they see it appear on their
-            // portfolio. For now we transition to ready after 60 seconds
-            // beyond the ETH receipt time. (TODO: query 1.16.x by hashlock
-            // via the R-Squared chain itself.)
-            const ageSec = (Date.now() - j.updatedAt) / 1000;
-            if (ageSec > 60) {
-                await job.updateJob(j.id, {phase: "deposit:rsq_htlc_ready"});
+            try {
+                const htlc = await findHtlcByHashlock(accountId, j.hashlockHex);
+                if (!htlc) return; // not yet mirrored, keep waiting
+                await job.updateJob(j.id, {
+                    phase: "deposit:rsq_htlc_ready",
+                    rsqHtlcId: htlc.id
+                });
+            } catch {
+                // Transient chain RPC error — retry on next poll tick.
+                return;
             }
             return;
         }
@@ -965,22 +1141,62 @@ async function advanceJob(
                 });
                 return;
             }
-            // We don't yet know the htlc id, since EES creates the R-Squared
-            // side. We'd query 1.16.x by hashlock here. For v0 we surface a
-            // clear error.
-            await job.updateJob(j.id, {
-                phase: "error",
-                errorMessage:
-                    "Deposit redeem is not yet supported in this alpha build. Use the official portal current-deposits page to redeem with your hashlock " +
+            // If we somehow lost the htlc id, recover it from the chain.
+            let rsqHtlcId = j.rsqHtlcId;
+            if (!rsqHtlcId) {
+                const htlc = await findHtlcByHashlock(
+                    accountId,
                     j.hashlockHex
+                );
+                if (!htlc) {
+                    await job.updateJob(j.id, {
+                        phase: "deposit:rsq_htlc_waiting"
+                    });
+                    return;
+                }
+                rsqHtlcId = htlc.id;
+                await job.updateJob(j.id, {rsqHtlcId});
+            }
+            // Redeem the R-Squared HTLC by revealing the preimage. This is
+            // signed by the user's in-memory active WIF — no browser wallet
+            // popup needed on this side.
+            await redeemHtlc({
+                htlcId: rsqHtlcId,
+                redeemerAccountId: accountId,
+                preimageHex: secret.preimageHex,
+                feeAssetId: RQETH_ASSET_ID,
+                activeWif
             });
+            await job.updateJob(j.id, {
+                phase: "deposit:rsq_redeem_pending"
+            });
+            return;
+        }
+        case "deposit:rsq_redeem_pending": {
+            // The htlc_redeem op completes synchronously when broadcast()
+            // resolves — by the time we get here it's been included.
+            // Confirm by re-fetching the HTLC and seeing it gone (consumed
+            // HTLCs are pruned from the index).
+            if (!accountId) return;
+            const htlc = await findHtlcByHashlock(accountId, j.hashlockHex);
+            if (htlc) return; // still indexed — likely just block-lag, retry
+            await job.updateJob(j.id, {phase: "deposit:complete"});
             return;
         }
         case "withdraw:rsq_htlc_confirmed":
         case "withdraw:ees_submitted": {
             if (!provider) return;
+            if (!j.eesSessionId) {
+                await job.updateJob(j.id, {
+                    phase: "error",
+                    errorMessage:
+                        "Lost EES session id; cannot query withdraw status. " +
+                        "Your RQETH HTLC will auto-refund when the timelock expires."
+                });
+                return;
+            }
             const ethContractId = await ees.getWithdrawExternalContractId(
-                j.hashlockHex
+                j.eesSessionId
             );
             if (!ethContractId) {
                 await job.updateJob(j.id, {phase: "withdraw:ees_submitted"});

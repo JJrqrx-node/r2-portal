@@ -291,3 +291,64 @@ export async function getDynamicGlobal(): Promise<DynamicGlobal> {
     const r = await dbApi().exec("get_objects", [["2.1.0"]]);
     return r[0];
 }
+
+// --- HTLC lookup ----------------------------------------------------------
+
+export interface HtlcObject {
+    id: string;                  // 1.16.x
+    transfer: {
+        from: string;            // 1.2.x
+        to: string;              // 1.2.x
+        amount: number | string;
+        asset_id: string;
+    };
+    conditions: {
+        hash_lock: {
+            preimage_hash: [number, string]; // [2=SHA256, hex32]
+            preimage_size: number;
+        };
+        time_lock: {
+            expiration: string;  // ISO timestamp
+        };
+    };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    [k: string]: any;
+}
+
+/** List HTLCs where `to` is the given account. The chain pages by id and
+ *  limits to 100 per call — we walk the list until we either find a match or
+ *  exhaust the page. */
+export async function getHtlcsByTo(
+    accountId: string,
+    startId: string = "1.16.0",
+    limit: number = 100
+): Promise<HtlcObject[]> {
+    return await dbApi().exec("get_htlc_by_to", [accountId, startId, limit]);
+}
+
+/** List HTLCs where `from` is the given account. */
+export async function getHtlcsByFrom(
+    accountId: string,
+    startId: string = "1.16.0",
+    limit: number = 100
+): Promise<HtlcObject[]> {
+    return await dbApi().exec("get_htlc_by_from", [accountId, startId, limit]);
+}
+
+/** Find an HTLC by hashlock among those where the given account is the
+ *  recipient. Used by the deposit flow to discover the R-Squared HTLC EES
+ *  created for us. Returns null if not yet posted. */
+export async function findHtlcByHashlock(
+    toAccountId: string,
+    hashlockHex: string
+): Promise<HtlcObject | null> {
+    const target = hashlockHex.toLowerCase().replace(/^0x/, "");
+    const htlcs = await getHtlcsByTo(toAccountId);
+    for (const h of htlcs) {
+        const ph = h?.conditions?.hash_lock?.preimage_hash;
+        if (Array.isArray(ph) && typeof ph[1] === "string") {
+            if (ph[1].toLowerCase() === target) return h;
+        }
+    }
+    return null;
+}

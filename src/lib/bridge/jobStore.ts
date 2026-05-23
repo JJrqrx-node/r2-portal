@@ -61,6 +61,10 @@ export interface BridgeJobPublic {
     ethContractId?: string;     // bytes32 from LogHTLCNew
     rsqHtlcId?: string;         // 1.16.x
     rsqRedeemTxId?: string;
+    /** EES sessionId returned by POST /deposit or POST /withdraw. Required
+     *  for all subsequent status polls; without it we cannot ask EES about
+     *  the request's progress. */
+    eesSessionId?: string;
     errorMessage?: string;
 }
 

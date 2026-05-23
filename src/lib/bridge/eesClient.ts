@@ -2,6 +2,30 @@
 // This is the same backend the official portal.rsquared.digital site calls
 // for ETH <-> RQETH bridge orchestration. It is publicly reachable with
 // CORS `*`, so we can call it directly from the browser.
+//
+// Real API shape (reverse-engineered from the official portal JS):
+//   POST /settings                                      [actually GET]
+//   POST /deposit                       body: {rsquaredAccount, hashLock}
+//                                       returns: {id: <sessionId>}
+//   POST /deposit/submitted             body: {sessionId}
+//                                       returns: {submitted: boolean}
+//   POST /deposit/get-external-contract-id  body: {sessionId}
+//                                       returns: {contractId, sender, ...}
+//   POST /withdraw                      body: {rsquaredAccount,
+//                                              amountToPayInRQETH,
+//                                              addressOfUserInEthereum,
+//                                              withdrawalFeeAmount,
+//                                              withdrawalFeeCurrency}
+//                                       returns: {id: <sessionId>}
+//   POST /withdraw/get-external-contract-id body: {sessionId}
+//                                       returns: {contractId}
+//
+// CRITICAL: hashLock must be 0x-prefixed when sent to /deposit. The official
+// portal calls `ensureHasPrefix(hash)` before sending.
+//
+// CRITICAL: the sessionId returned from POST /deposit and POST /withdraw is
+// the ONLY way to query subsequent status. The hashlock alone is NOT enough.
+// Callers must persist the returned sessionId.
 
 const BASE_URL = "https://ees-sta.rsquared.digital";
 
@@ -21,13 +45,7 @@ export interface EesSettings {
 
 export interface DepositSubmitRequest {
     rsquaredAccount: string;            // account name on R-Squared
-    hashLock: string;                   // hex, no 0x prefix
-}
-
-export interface DepositSubmitResponse {
-    // EES echoes the deposit id / hashlock back; shape is intentionally
-    // loose because the upstream backend evolves.
-    [k: string]: unknown;
+    hashLock: string;                   // hex (with or without 0x; we normalize)
 }
 
 export interface WithdrawSubmitRequest {
@@ -38,6 +56,28 @@ export interface WithdrawSubmitRequest {
     withdrawalFeeCurrency: "RQRX" | "RQETH";
 }
 
+export interface SubmitResponse {
+    /** EES session id — primary key for all subsequent status calls. */
+    id: string;
+}
+
+export class EesError extends Error {
+    statusCode: number;
+    path: string;
+    body: string;
+    constructor(statusCode: number, path: string, body: string) {
+        super(`EES ${path}: HTTP ${statusCode}: ${body}`);
+        this.name = "EesError";
+        this.statusCode = statusCode;
+        this.path = path;
+        this.body = body;
+    }
+}
+
+function ensureHasPrefix(hex: string): string {
+    return hex.startsWith("0x") || hex.startsWith("0X") ? hex : "0x" + hex;
+}
+
 async function get<T>(path: string): Promise<T> {
     const res = await fetch(`${BASE_URL}${path}`, {
         method: "GET",
@@ -45,7 +85,7 @@ async function get<T>(path: string): Promise<T> {
     });
     if (!res.ok) {
         const text = await res.text().catch(() => "");
-        throw new Error(`EES GET ${path} failed: ${res.status} ${text}`);
+        throw new EesError(res.status, path, text);
     }
     return (await res.json()) as T;
 }
@@ -59,67 +99,96 @@ async function post<TReq, TRes>(path: string, body: TReq): Promise<TRes> {
         },
         body: JSON.stringify(body)
     });
+    const text = await res.text();
     if (!res.ok) {
-        const text = await res.text().catch(() => "");
-        throw new Error(`EES POST ${path} failed: ${res.status} ${text}`);
+        throw new EesError(res.status, path, text);
     }
-    return (await res.json()) as TRes;
+    // Some EES endpoints return 200 with an error body; defensively parse.
+    let json: unknown;
+    try {
+        json = JSON.parse(text);
+    } catch {
+        throw new EesError(200, path, `non-JSON response: ${text.slice(0, 200)}`);
+    }
+    return json as TRes;
 }
 
 export async function getSettings(): Promise<EesSettings> {
     return get<EesSettings>("/settings");
 }
 
-export async function submitDeposit(
-    req: DepositSubmitRequest
-): Promise<DepositSubmitResponse> {
-    return post<DepositSubmitRequest, DepositSubmitResponse>("/deposit", req);
-}
-
-export async function submitWithdraw(
-    req: WithdrawSubmitRequest
-): Promise<unknown> {
-    return post<WithdrawSubmitRequest, unknown>("/withdraw", req);
-}
-
-// Status helpers. The EES exposes "get-external-contract-id" style endpoints
-// that resolve, given a hashlock, the corresponding Ethereum HTLC contract
-// id (bytes32). We probe for it on a poll.
-export async function getDepositExternalContractId(
-    hashLockHex: string
-): Promise<string | null> {
-    try {
-        const r = await get<{contractId?: string; contract_id?: string}>(
-            `/deposit/get-external-contract-id?hashLock=${encodeURIComponent(hashLockHex)}`
+/** Submit a deposit request. Returns the sessionId. Persist it. */
+export async function submitDeposit(req: DepositSubmitRequest): Promise<string> {
+    const r = await post<DepositSubmitRequest, {id?: string}>("/deposit", {
+        rsquaredAccount: req.rsquaredAccount,
+        hashLock: ensureHasPrefix(req.hashLock)
+    });
+    if (!r || typeof r.id !== "string" || r.id.length === 0) {
+        throw new EesError(
+            200,
+            "/deposit",
+            `EES accepted request but returned no sessionId: ${JSON.stringify(r)}`
         );
-        return r.contractId || r.contract_id || null;
-    } catch {
-        return null;
     }
+    return r.id;
 }
 
-export async function getWithdrawExternalContractId(
-    hashLockHex: string
-): Promise<string | null> {
-    try {
-        const r = await get<{contractId?: string; contract_id?: string}>(
-            `/withdraw/get-external-contract-id?hashLock=${encodeURIComponent(hashLockHex)}`
+/** Submit a withdraw request. Returns the sessionId. Persist it. */
+export async function submitWithdraw(req: WithdrawSubmitRequest): Promise<string> {
+    const r = await post<WithdrawSubmitRequest, {id?: string}>("/withdraw", req);
+    if (!r || typeof r.id !== "string" || r.id.length === 0) {
+        throw new EesError(
+            200,
+            "/withdraw",
+            `EES accepted request but returned no sessionId: ${JSON.stringify(r)}`
         );
-        return r.contractId || r.contract_id || null;
-    } catch {
-        return null;
     }
+    return r.id;
 }
 
-export async function isDepositSubmitted(
-    hashLockHex: string
-): Promise<boolean> {
+/** Has EES seen + confirmed the deposit's ETH HTLC on the internal (R-Squared)
+ *  blockchain? Used by the deposit flow to wait for mirror completion. */
+export async function isDepositSubmitted(sessionId: string): Promise<boolean> {
     try {
-        const r = await get<{submitted?: boolean}>(
-            `/deposit/submitted?hashLock=${encodeURIComponent(hashLockHex)}`
+        const r = await post<{sessionId: string}, {submitted?: boolean}>(
+            "/deposit/submitted",
+            {sessionId}
         );
         return !!r.submitted;
     } catch {
         return false;
+    }
+}
+
+/** Has EES funded the matching ETH HTLC for this deposit? Returns the bytes32
+ *  contractId once it exists. */
+export async function getDepositExternalContractId(
+    sessionId: string
+): Promise<string | null> {
+    try {
+        const r = await post<
+            {sessionId: string},
+            {contractId?: string}
+        >("/deposit/get-external-contract-id", {sessionId});
+        return r.contractId || null;
+    } catch {
+        return null;
+    }
+}
+
+/** Has EES funded the matching ETH HTLC for this withdraw? Returns the bytes32
+ *  contractId once it exists. This is the primary signal that the withdraw
+ *  mirror has landed on Ethereum. */
+export async function getWithdrawExternalContractId(
+    sessionId: string
+): Promise<string | null> {
+    try {
+        const r = await post<
+            {sessionId: string},
+            {contractId?: string}
+        >("/withdraw/get-external-contract-id", {sessionId});
+        return r.contractId || null;
+    } catch {
+        return null;
     }
 }
