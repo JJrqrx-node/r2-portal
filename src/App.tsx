@@ -95,9 +95,6 @@ export default function App() {
                                 }
                             >
                                 Bridge
-                                <span className="ml-1 text-[9px] uppercase tracking-wider text-accent-primary">
-                                    alpha
-                                </span>
                             </button>
                         )}
                         <button

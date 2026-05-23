@@ -5,7 +5,7 @@
 import {useState, useEffect, useMemo} from "react";
 import BigNumber from "bignumber.js";
 import type {FullAccount, AssetInfo} from "../lib/chain";
-import {getAssetsByIds} from "../lib/chain";
+import {getAssetsByIds, getAccount} from "../lib/chain";
 import type {MarketSnapshot} from "../hooks/useMarket";
 import {fromChainUnits, toChainUnits, transfer} from "../lib/tx";
 import {getSession} from "../lib/wallet";
@@ -128,6 +128,74 @@ export function WalletPanel({accountData, snapshot, ethUsd, locked}: Props) {
     const [sendError, setSendError] = useState<string | null>(null);
     const [sendOk, setSendOk] = useState<{txId: string; to: string} | null>(null);
 
+    // --- Recipient resolution ------------------------------------------
+    // Resolve the typed account name against the chain so we never broadcast
+    // a transfer to a non-existent account (the chain would reject with a
+    // verbose error after the fact). Debounced 400ms, race-safe.
+    type RecipientStatus =
+        | {kind: "idle"}
+        | {kind: "invalid-format"; reason: string}
+        | {kind: "checking"}
+        | {kind: "valid"; accountId: string}
+        | {kind: "not-found"}
+        | {kind: "rpc-error"; message: string};
+    const [recipientStatus, setRecipientStatus] = useState<RecipientStatus>({
+        kind: "idle"
+    });
+
+    // Lightweight format check for *lookup* (different from signup which
+    // also enforces the "cheap name" rule). Any pre-existing chain account
+    // is a valid send target, including premium pure-letter names.
+    const validateRecipientFormat = (name: string): string | null => {
+        if (!name) return null; // idle
+        if (name.length < 3) return "Account names are at least 3 characters";
+        if (name.length > 63) return "Account names are at most 63 characters";
+        if (!/^[a-z]/.test(name)) return "Must start with a lowercase letter";
+        if (!/^[a-z0-9-]+$/.test(name)) {
+            return "Lowercase letters, digits, and dashes only";
+        }
+        if (name.endsWith("-")) return "Cannot end with a dash";
+        if (name.includes("--")) return "No double dashes";
+        return null;
+    };
+
+    useEffect(() => {
+        const name = recipient.trim().toLowerCase();
+        if (!name) {
+            setRecipientStatus({kind: "idle"});
+            return;
+        }
+        const formatErr = validateRecipientFormat(name);
+        if (formatErr) {
+            setRecipientStatus({kind: "invalid-format", reason: formatErr});
+            return;
+        }
+        // Show checking immediately so the UI doesn't briefly say "unknown".
+        setRecipientStatus({kind: "checking"});
+        let cancelled = false;
+        const t = setTimeout(async () => {
+            try {
+                const acct = await getAccount(name);
+                if (cancelled) return;
+                if (acct && acct.id) {
+                    setRecipientStatus({kind: "valid", accountId: acct.id});
+                } else {
+                    setRecipientStatus({kind: "not-found"});
+                }
+            } catch (e) {
+                if (cancelled) return;
+                setRecipientStatus({
+                    kind: "rpc-error",
+                    message: (e as Error).message || "Lookup failed"
+                });
+            }
+        }, 400);
+        return () => {
+            cancelled = true;
+            clearTimeout(t);
+        };
+    }, [recipient]);
+
     const selectedRow = rows.find(r => r.asset.id === selectedAssetId) || null;
 
     // Reserve a buffer for the network fee when paying fees in the same asset
@@ -161,6 +229,51 @@ export function WalletPanel({accountData, snapshot, ethUsd, locked}: Props) {
         const name = recipient.trim().toLowerCase();
         if (!name) {
             setSendError("Recipient required");
+            return;
+        }
+        // Resolve the recipient one more time at submit so we never broadcast
+        // a transfer to a non-existent account, even if the user clicks Send
+        // before the debounced effect finishes.
+        let resolvedAccountId: string | null = null;
+        if (
+            recipientStatus.kind === "valid" &&
+            // Make sure the cached status matches the current input — the user
+            // could have edited after the last successful lookup.
+            recipient.trim().toLowerCase() === name
+        ) {
+            resolvedAccountId = recipientStatus.accountId;
+        } else {
+            const formatErr = validateRecipientFormat(name);
+            if (formatErr) {
+                setSendError(formatErr);
+                return;
+            }
+            try {
+                const acct = await getAccount(name);
+                if (!acct || !acct.id) {
+                    setSendError(
+                        `Account "${name}" does not exist on R-Squared`
+                    );
+                    setRecipientStatus({kind: "not-found"});
+                    return;
+                }
+                resolvedAccountId = acct.id;
+                setRecipientStatus({kind: "valid", accountId: acct.id});
+            } catch (e) {
+                setSendError(
+                    `Could not verify recipient: ${(e as Error).message || "RPC error"}`
+                );
+                return;
+            }
+        }
+        // Self-send sanity: chain allows it but it's almost certainly a
+        // mistake. Warn (don't block) by surfacing through sendError so the
+        // user has to confirm by clicking Send again — only the first click
+        // sets the warning; the second proceeds.
+        if (resolvedAccountId === session.accountId && !sendError) {
+            setSendError(
+                "This is your own account. Click Send again to confirm."
+            );
             return;
         }
         const amt = new BigNumber(amountInput);
@@ -347,12 +460,45 @@ export function WalletPanel({accountData, snapshot, ethUsd, locked}: Props) {
                             value={recipient}
                             onChange={e => setRecipient(e.target.value)}
                             placeholder="e.g. jj-r2"
-                            className="mt-1 w-full bg-bg-base border border-bg-border rounded px-3 py-2 text-text-primary text-sm font-mono focus:outline-none focus:border-accent-primary"
+                            className={`mt-1 w-full bg-bg-base border rounded px-3 py-2 text-text-primary text-sm font-mono focus:outline-none ${
+                                recipientStatus.kind === "valid"
+                                    ? "border-accent-bid focus:border-accent-bid"
+                                    : recipientStatus.kind === "not-found" ||
+                                      recipientStatus.kind === "invalid-format" ||
+                                      recipientStatus.kind === "rpc-error"
+                                    ? "border-accent-ask focus:border-accent-ask"
+                                    : "border-bg-border focus:border-accent-primary"
+                            }`}
                             disabled={sending}
                             spellCheck={false}
                             autoCapitalize="none"
                             autoCorrect="off"
                         />
+                        {recipientStatus.kind === "checking" && (
+                            <div className="mt-1 text-text-muted text-[11px] font-mono">
+                                checking…
+                            </div>
+                        )}
+                        {recipientStatus.kind === "valid" && (
+                            <div className="mt-1 text-accent-bid text-[11px] font-mono">
+                                ✓ found ({recipientStatus.accountId})
+                            </div>
+                        )}
+                        {recipientStatus.kind === "not-found" && (
+                            <div className="mt-1 text-accent-ask text-[11px] font-mono">
+                                account does not exist on R-Squared
+                            </div>
+                        )}
+                        {recipientStatus.kind === "invalid-format" && (
+                            <div className="mt-1 text-accent-ask text-[11px] font-mono">
+                                {recipientStatus.reason}
+                            </div>
+                        )}
+                        {recipientStatus.kind === "rpc-error" && (
+                            <div className="mt-1 text-accent-ask text-[11px] font-mono">
+                                could not verify: {recipientStatus.message}
+                            </div>
+                        )}
                     </label>
 
                     <label className="block">
@@ -400,10 +546,20 @@ export function WalletPanel({accountData, snapshot, ethUsd, locked}: Props) {
                     <button
                         type="button"
                         onClick={onSend}
-                        disabled={sending || rows.length === 0}
+                        disabled={
+                            sending ||
+                            rows.length === 0 ||
+                            recipientStatus.kind === "invalid-format" ||
+                            recipientStatus.kind === "not-found" ||
+                            recipientStatus.kind === "checking"
+                        }
                         className="w-full bg-accent-primary hover:bg-emerald-400 text-bg-base font-semibold py-2.5 rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                     >
-                        {sending ? "Sending…" : "Send"}
+                        {sending
+                            ? "Sending…"
+                            : recipientStatus.kind === "checking"
+                            ? "Verifying recipient…"
+                            : "Send"}
                     </button>
 
                     {sendError && (
