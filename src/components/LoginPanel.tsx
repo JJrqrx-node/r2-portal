@@ -182,7 +182,7 @@ function FreshPanel({
         persistWithPassphrase?: string
     ) => Promise<void>;
 }) {
-    const [tab, setTab] = useState<Tab>("signin");
+    const [tab, setTab] = useState<Tab>("create");
     const [name, setName] = useState("");
     const [brainkey, setBrainkey] = useState("");
     const [remember, setRemember] = useState(true);
@@ -234,8 +234,8 @@ function FreshPanel({
             <div className="flex gap-1 mb-3 text-[10px] font-mono">
                 {(
                     [
-                        {key: "signin", label: "Sign in"},
-                        {key: "create", label: "Create wallet"}
+                        {key: "create", label: "Create wallet"},
+                        {key: "signin", label: "Sign in to existing wallet"}
                     ] as {key: Tab; label: string}[]
                 ).map(t => (
                     <button

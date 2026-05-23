@@ -343,16 +343,11 @@ export function WalletPanel({accountData, snapshot, ethUsd, locked}: Props) {
     };
 
     if (locked) {
-        return (
-            <div className="bg-bg-panel border border-bg-border rounded-lg p-6">
-                <div className="text-text-primary font-semibold text-base mb-1">
-                    Wallet
-                </div>
-                <div className="text-text-muted text-sm">
-                    Unlock a wallet to view balances and send.
-                </div>
-            </div>
-        );
+        // When no wallet is unlocked, the LoginPanel above already prompts
+        // the user to create or sign in to a wallet. Rendering a second
+        // "Wallet — Unlock a wallet to view balances and send" card here
+        // is redundant, so hide it entirely.
+        return null;
     }
 
     return (
