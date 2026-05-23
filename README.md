@@ -71,7 +71,7 @@ Server-side (Vercel serverless function only — **never** exposed to the browse
 | `TURNSTILE_SECRET` | No | Cloudflare Turnstile secret key; if set, `/api/register` requires a valid Turnstile token. |
 | `RQRX_NODE_URL` | No | Default WSS URL for the serverless function's chain calls. Defaults to `wss://node03.rsquared.digital:8090`. |
 
-A `.env.example` (TODO) is committed; real env values live in Vercel only.
+A [`.env.example`](./.env.example) is committed; real env values live in Vercel only.
 
 ## Project layout
 

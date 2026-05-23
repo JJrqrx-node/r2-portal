@@ -110,6 +110,13 @@ export function BridgePanel() {
     const [providers, setProviders] = useState<Eip6963ProviderDetail[]>([]);
     const [picked, setPicked] = useState<Eip6963ProviderDetail | null>(null);
     const [ethAddress, setEthAddress] = useState<string | null>(null);
+    // When the user explicitly clicks Disconnect we set this flag so the
+    // auto-pick effect below does not silently re-adopt the same wallet on
+    // the next render. MetaMask keeps the dapp permission cached forever
+    // (EIP-2255), so eth_accounts will still return the address even after
+    // the user thinks they disconnected. The flag clears the moment they
+    // click a wallet again.
+    const [userDisconnected, setUserDisconnected] = useState(false);
     const [ethConnectError, setEthConnectError] = useState<string | null>(null);
 
     // Jobs unlock + list
@@ -154,6 +161,7 @@ export function BridgePanel() {
     // `wallet_requestPermissions` state if they approved it in the extension.
     useEffect(() => {
         if (picked) return; // already connected, do nothing
+        if (userDisconnected) return; // respect explicit disconnect click
         let cancelled = false;
         (async () => {
             for (const p of providers) {
@@ -170,7 +178,7 @@ export function BridgePanel() {
         return () => {
             cancelled = true;
         };
-    }, [providers, picked]);
+    }, [providers, picked, userDisconnected]);
 
     // --- bridge jobs unlock ----------------------------------------------
 
@@ -206,6 +214,7 @@ export function BridgePanel() {
     const pickWallet = useCallback(
         async (p: Eip6963ProviderDetail) => {
             setEthConnectError(null);
+            setUserDisconnected(false);
             try {
                 const accounts = await requestAccounts(p.provider);
                 if (accounts.length === 0) {
@@ -221,10 +230,28 @@ export function BridgePanel() {
         []
     );
 
-    const disconnectEth = useCallback(() => {
+    const disconnectEth = useCallback(async () => {
+        // Try to revoke the dapp's eth_accounts permission so MetaMask
+        // actually forgets us. Supported in MetaMask via EIP-2255 since
+        // v11.x; older wallets just throw, which is fine — we still clear
+        // our own React state and set userDisconnected so the auto-pick
+        // effect won't re-adopt the wallet on the next render.
+        const provider = picked?.provider;
+        if (provider) {
+            try {
+                await provider.request({
+                    method: "wallet_revokePermissions",
+                    params: [{eth_accounts: {}}]
+                });
+            } catch {
+                // Older wallets, non-MetaMask, or providers that don't
+                // implement EIP-2255 throw here. Ignored on purpose.
+            }
+        }
         setPicked(null);
         setEthAddress(null);
-    }, []);
+        setUserDisconnected(true);
+    }, [picked]);
 
     const startJob = useCallback(async () => {
         setFormError(null);

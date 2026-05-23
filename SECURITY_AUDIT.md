@@ -220,7 +220,7 @@ The portal already has the following protections:
 |---|------|----------|-------|
 | 1 | ~~Delete legacy GitHub PAT~~ — completed 2026-05-23 | Medium | Done |
 | 2 | Add memo encryption when a memo field is exposed in the UI | Low | Dev |
-| 3 | Add CSP headers via `vercel.json` | Low | Dev |
+| 3 | ~~Add CSP headers via `vercel.json`~~ — completed 2026-05-23 | Low | Done |
 | 4 | Move registrar rate-limit to durable store (KV) | Low | Dev |
 | 5 | Open upstream issue against `@r-squared/rsquared-js` to drop IPFS surface | Low | Dev |
 | 6 | Code-split IPFS/AWS surface to shrink bundle and reduce attack surface | Low | Dev |
