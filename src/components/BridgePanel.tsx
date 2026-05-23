@@ -1053,18 +1053,33 @@ async function runWithdrawStep1(
     // beneficiary = EES account 1.2.108. Then EES mirrors it to Ethereum.
     // User redeems the Ethereum side with the same preimage.
 
-    const amountWeiStr = parseEthToWei(j.amountEth).toString();
-    // RQETH precision is 8 (10 decimals less than ETH wei precision 18).
-    // We convert wei -> RQETH chain units by dividing by 10^10.
-    const rqethAmount = (BigInt(amountWeiStr) / 10n ** 10n).toString();
+    // UNITS: EES /withdraw body uses TYPED decimal values (e.g. "0.01"),
+    // NOT chain-unit integers. EES internally multiplies by 10^precision
+    // (= 10^8 for RQETH) when comparing the on-chain HTLC amount to the
+    // session's expected total. We send typed strings to mirror the
+    // official portal exactly.
+    //
+    // FEE: rqeth_withdrawal_fee is a FLAT amount in RQETH (= 0.015), NOT a
+    // percentage. The user pays the same fee whether they withdraw 0.01 or
+    // 10 RQETH. This makes small withdraws uneconomical (< ~0.02 RQETH the
+    // fee exceeds the proceeds) — caller is expected to gate that in the
+    // form. The official portal pulls the value straight from /settings.
+    const amountTyped = j.amountEth; // "0.01" — ETH and RQETH share unit shape (precision 8 for RQETH, 18 for ETH wei). The portal treats RQETH as a 1:1 IOU for ETH.
+    const feeTyped = settings.rqeth_withdrawal_fee.toString(); // "0.015"
 
-    // 1.5% withdrawal fee in RQETH (could also be paid in RQRX; we pay in RQETH
-    // for the v0 to keep things uniform).
-    const feeChain = (
-        (BigInt(rqethAmount) * 15n + 999n) / 1000n
-    ).toString();
-
-    const total = (BigInt(rqethAmount) + BigInt(feeChain)).toString();
+    // Compute the on-chain HTLC amount in chain units = (amount + fee) * 10^8.
+    // We do this with BigInt by parsing the typed strings to chain units.
+    const RQETH_PRECISION = 8n;
+    const SCALE = 10n ** RQETH_PRECISION;
+    function typedToChain(t: string): bigint {
+        // Parse a decimal string like "0.01" into chain units (BigInt).
+        const [whole, frac = ""] = t.split(".");
+        const fracPadded = (frac + "00000000").slice(0, 8);
+        return BigInt(whole) * SCALE + BigInt(fracPadded);
+    }
+    const amountChain = typedToChain(amountTyped);
+    const feeChain = typedToChain(feeTyped);
+    const totalChain = (amountChain + feeChain).toString();
 
     // ORDER MATTERS: official portal calls POST /withdraw FIRST, gets the
     // sessionId, THEN creates the R-Squared HTLC. EES uses the /withdraw
@@ -1072,12 +1087,12 @@ async function runWithdrawStep1(
     // and only then starts watching the R-Squared chain for a matching
     // HTLC. If the HTLC lands before the session exists, EES has nothing to
     // attach it to and silently ignores it — which is exactly what we saw
-    // with HTLC 1.16.612 (created, on-chain, never mirrored).
+    // with HTLC 1.16.612.
     const sessionId = await ees.submitWithdraw({
         rsquaredAccount: j.rsquaredAccount,
-        amountToPayInRQETH: rqethAmount,
+        amountToPayInRQETH: amountTyped, // typed decimal, not chain units
         addressOfUserInEthereum: ethAddress,
-        withdrawalFeeAmount: feeChain,
+        withdrawalFeeAmount: feeTyped,    // typed decimal, FLAT fee
         withdrawalFeeCurrency: "RQETH"
     });
     await job.updateJob(j.id, {
@@ -1086,10 +1101,12 @@ async function runWithdrawStep1(
     });
 
     // Now create the on-chain HTLC. EES is already listening for it.
+    // The HTLC amount must equal (amountToPayInRQETH + withdrawalFeeAmount)
+    // converted to chain units, or EES will silently reject the mirror.
     const created = await createHtlc({
         fromAccountId,
         toAccountId: settings.rsquared_ees_account,
-        amount: {asset_id: RQETH_ASSET_ID, amount: total},
+        amount: {asset_id: RQETH_ASSET_ID, amount: totalChain},
         hashlockHex: secret.hashlockHex,
         preimageSize: 32,
         // withdraw_timelock is in MINUTES per EES — R-Squared HTLC claim_period_seconds needs seconds.

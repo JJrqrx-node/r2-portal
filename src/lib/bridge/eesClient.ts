@@ -37,8 +37,8 @@ export interface EesSettings {
     minimum_withdraw: string;           // wei, string
     minimum_timelock: number;           // MINUTES (deposit) — official portal multiplies by 60
     withdraw_timelock: number;          // MINUTES (withdraw) — multiply by 60 for HTLC seconds
-    rqrx_withdrawal_fee: number;        // 0.015 = 1.5%
-    rqeth_withdrawal_fee: number;
+    rqrx_withdrawal_fee: number;        // FLAT RQRX fee (e.g. 0.015 RQRX), NOT a percentage
+    rqeth_withdrawal_fee: number;       // FLAT RQETH fee (e.g. 0.015 RQETH), NOT a percentage
     rqeth_asset_symbol: string;
     rsquared_ees_account: string;       // "1.2.108"
 }
