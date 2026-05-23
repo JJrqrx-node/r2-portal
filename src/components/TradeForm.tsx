@@ -268,6 +268,40 @@ export function TradeForm({
                     ? fillPlan.quoteFilled
                     : nativeRqeth;
 
+            // BESTFILL SLIPPAGE GUARD
+            // When we compute fillPlan.quoteFilled from a level’s
+            // (base, quote) snapshot, floating-point rounding plus
+            // toFixed(precision) can push the resulting ratio a hair
+            // WORSE than the buyer/seller on the level we’re trying to hit.
+            // The matching engine then refuses to cross by that hair and
+            // the order sits in open orders — exactly the failure mode the
+            // user just reported (sell at native 499999.88 vs buyer at
+            // native 500000.0 — 0.0000235% off).
+            //
+            // Fix: in bestfill mode, tighten min_to_receive by 0.5% so the
+            // chain accepts any price strictly better than (worst_swept -
+            // 0.5%). This is a one-way tolerance — we are willing to
+            // accept up to 0.5% worse fill than the planned VWAP. The full
+            // book always fills first at the better prices, so in practice
+            // realized slippage is dust.
+            const BESTFILL_SLIPPAGE_BPS = 50; // 0.50%
+            let orderNativeRqrxFinal = orderNativeRqrx;
+            let orderNativeRqethFinal = orderNativeRqeth;
+            if (mode === "bestfill" && fillPlan) {
+                const slipFactor = new BigNumber(10000 - BESTFILL_SLIPPAGE_BPS).div(10000);
+                if (side === "buy") {
+                    // We pay RQETH; min_to_receive is RQRX. Reduce expected
+                    // RQRX out by tolerance to allow a slightly higher
+                    // effective price than VWAP.
+                    orderNativeRqrxFinal = orderNativeRqrx.times(slipFactor);
+                } else {
+                    // We pay RQRX; min_to_receive is RQETH. Reduce expected
+                    // RQETH in by tolerance to allow a slightly lower
+                    // effective sale price than VWAP.
+                    orderNativeRqethFinal = orderNativeRqeth.times(slipFactor);
+                }
+            }
+
             const amountChain = toChainUnits(
                 orderNativeRqrx.toFixed(base.precision),
                 base.precision
@@ -276,15 +310,27 @@ export function TradeForm({
                 orderNativeRqeth.toFixed(quote.precision),
                 quote.precision
             );
+            // Slippage-adjusted chain units for min_to_receive.
+            const amountChainMin = toChainUnits(
+                orderNativeRqrxFinal.toFixed(base.precision),
+                base.precision
+            );
+            const totalChainMin = toChainUnits(
+                orderNativeRqethFinal.toFixed(quote.precision),
+                quote.precision
+            );
 
+            // amount_to_sell uses the ORIGINAL plan size (what we offer).
+            // min_to_receive uses the SLIPPAGE-ADJUSTED size (what we
+            // require). In limit mode both sides match (no slippage adj).
             const amount_to_sell =
                 side === "buy"
                     ? {asset_id: quote.id, amount: totalChain}
                     : {asset_id: base.id, amount: amountChain};
             const min_to_receive =
                 side === "buy"
-                    ? {asset_id: base.id, amount: amountChain}
-                    : {asset_id: quote.id, amount: totalChain};
+                    ? {asset_id: base.id, amount: amountChainMin}
+                    : {asset_id: quote.id, amount: totalChainMin};
 
             await createLimitOrder({
                 sellerAccountId: accountData.account.id,
@@ -455,6 +501,12 @@ export function TradeForm({
                 {mode === "bestfill" && fillPlan && fillPlan.unfilledBase.gt(0) && (
                     <div className="rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200 leading-snug">
                         Book ran out of liquidity. Only {fmtAmount(fillPlan.baseFilled.toFixed(2), 2)} {base.symbol} of your requested size will fill. Your order will be placed for the fillable portion only.
+                    </div>
+                )}
+
+                {mode === "bestfill" && fillPlan && fillPlan.baseFilled.gt(0) && (
+                    <div className="text-[10px] text-text-muted leading-snug px-1">
+                        Best fill accepts up to 0.5% slippage from the planned VWAP so floating-point rounding doesn't lock the order out of an obvious match. In practice realized slippage is dust because better-priced levels fill first.
                     </div>
                 )}
 
