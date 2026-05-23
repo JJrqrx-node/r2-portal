@@ -22,6 +22,35 @@ if (dsn) {
         // generated public keys, account name, and turnstile tokens) shipped
         // out to a 3rd party.
         sendDefaultPii: false,
+        // Suppress noise from in-app browser hosts (Telegram WebApp, MetaMask
+        // in-app browser, embedded WebViews) and known browser-extension
+        // errors that originate outside our code.
+        ignoreErrors: [
+            // Telegram WebApp: thrown when r2dex.io is opened inside the
+            // Telegram in-app browser and Telegram's injected bridge posts an
+            // unknown method. Not from our code.
+            "Error invoking postEvent: Method not found",
+            "WebAppMethodUnsupported",
+            // ResizeObserver loop benign warning (Chrome)
+            "ResizeObserver loop limit exceeded",
+            "ResizeObserver loop completed with undelivered notifications",
+            // Network/abort noise — these are user-side connection issues,
+            // not portal bugs
+            "Non-Error promise rejection captured",
+            "NetworkError when attempting to fetch resource",
+            // Browser extension noise
+            /chrome-extension:\/\//,
+            /moz-extension:\/\//
+        ],
+        denyUrls: [
+            // Browser extensions
+            /chrome-extension:\/\//,
+            /moz-extension:\/\//,
+            // Anonymous scripts injected by host apps (Telegram WebApp,
+            // MetaMask in-app browser, etc.). Real portal errors have a
+            // proper /assets/index-*.js path.
+            /^<anonymous>$/
+        ],
         beforeSend(event) {
             // Strip any query strings from request URLs, just in case.
             if (event.request && typeof event.request.url === "string") {
@@ -32,6 +61,18 @@ if (dsn) {
                 } catch {
                     // ignore
                 }
+            }
+            // Drop events whose ONLY in-stack frame is <anonymous> — these
+            // come from in-app browser bridges (Telegram, MetaMask, etc.),
+            // not from our code.
+            const frames = event.exception?.values?.[0]?.stacktrace?.frames;
+            if (frames && frames.length > 0) {
+                const hasOurFrame = frames.some(
+                    (f) =>
+                        typeof f.filename === "string" &&
+                        f.filename.includes("/assets/")
+                );
+                if (!hasOurFrame) return null;
             }
             return event;
         }
