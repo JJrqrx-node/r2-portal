@@ -460,12 +460,13 @@ export function TradeForm({
                                             ? `Best ask: $${bestUsdPrice.toFixed(8)} (cheapest seller)`
                                             : `Best bid: $${bestUsdPrice.toFixed(8)} (highest buyer)`
                                     }
-                                    className="px-2 py-0.5 text-[10px] font-mono rounded text-accent-primary hover:bg-accent-primary/10 border border-accent-primary/40"
+                                    className="absolute right-1 top-1/2 -translate-y-1/2 px-2.5 py-1 text-[11px] font-semibold rounded bg-accent-primary/15 text-accent-primary hover:bg-accent-primary/25 border border-accent-primary/50 transition"
                                 >
                                     Best offer
                                 </button>
                             ) : null
                         }
+                        actionInside
                     />
                 ) : (
                     <ReadonlyField
@@ -625,7 +626,8 @@ function Field({
     placeholder,
     prefix,
     sub,
-    action
+    action,
+    actionInside
 }: {
     label: string;
     value: string;
@@ -634,6 +636,7 @@ function Field({
     prefix?: string;
     sub?: string | null;
     action?: React.ReactNode;
+    actionInside?: boolean;
 }) {
     return (
         <div>
@@ -647,7 +650,7 @@ function Field({
                             ≈ {sub}
                         </span>
                     )}
-                    {action}
+                    {!actionInside && action}
                 </div>
             </div>
             <div className="relative mt-1">
@@ -665,9 +668,11 @@ function Field({
                     placeholder={placeholder}
                     className={
                         "w-full bg-bg-base border border-bg-border rounded py-1.5 text-sm font-mono text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent-primary " +
-                        (prefix ? "pl-6 pr-2" : "px-2")
+                        (prefix ? "pl-6 " : "") +
+                        (actionInside ? "pr-24 " : prefix ? "pr-2" : "px-2")
                     }
                 />
+                {actionInside && action}
             </div>
         </div>
     );
