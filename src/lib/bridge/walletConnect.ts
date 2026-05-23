@@ -66,6 +66,16 @@ interface InjectedEthereum extends Eip1193Provider {
     providers?: InjectedEthereum[];
 }
 
+// Returns true if any already-detected provider matches the given rdns.
+// Used to skip the legacy window.ethereum fallback when the same wallet
+// has already announced itself via EIP-6963 (avoids duplicate entries).
+function hasProviderWithRdns(rdns: string): boolean {
+    for (const p of detectedProviders.values()) {
+        if (p.info.rdns === rdns) return true;
+    }
+    return false;
+}
+
 function adoptLegacyEthereum(): void {
     const win = window as unknown as {ethereum?: InjectedEthereum};
     const eth = win.ethereum;
@@ -79,6 +89,11 @@ function adoptLegacyEthereum(): void {
         const uuid = identifyLegacyProvider(p);
         if (detectedProviders.has(uuid)) continue;
         const {name, icon, rdns} = describeLegacyProvider(p);
+        // Skip if the same wallet (by rdns) already announced via EIP-6963.
+        // This is the common case in modern Chrome/Firefox: MetaMask emits
+        // both the EIP-6963 event AND sets window.ethereum, and we'd
+        // otherwise show two MetaMask buttons.
+        if (rdns !== "legacy" && hasProviderWithRdns(rdns)) continue;
         detectedProviders.set(uuid, {
             info: {uuid, name, icon, rdns},
             provider: p
@@ -190,24 +205,7 @@ export function refreshProviders(): void {
     if (typeof window === "undefined") return;
     init();
     window.dispatchEvent(new Event("eip6963:requestProvider"));
-    // Also do an immediate legacy sweep — inline so we don't have to expose
-    // the helper.
-    const win = window as unknown as {ethereum?: InjectedEthereum};
-    const eth = win.ethereum;
-    if (!eth) return;
-    const candidates: InjectedEthereum[] = Array.isArray(eth.providers)
-        ? eth.providers
-        : [eth];
-    for (const p of candidates) {
-        const uuid = identifyLegacyProvider(p);
-        if (detectedProviders.has(uuid)) continue;
-        const {name, icon, rdns} = describeLegacyProvider(p);
-        detectedProviders.set(uuid, {
-            info: {uuid, name, icon, rdns},
-            provider: p
-        });
-        notify();
-    }
+    adoptLegacyEthereum();
 }
 
 export function onProvidersChange(cb: () => void): () => void {
