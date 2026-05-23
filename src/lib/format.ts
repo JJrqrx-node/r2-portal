@@ -33,6 +33,18 @@ export function fmtUSD(value: BigNumber.Value | null | undefined): string {
     return `$${fmtAmount(n.toFixed(decimals), decimals)}`;
 }
 
+// USD formatter with a fixed decimal count. Use for table rows where we want
+// consistent column width regardless of magnitude (e.g. trade rows, order book).
+export function fmtUSDFixed(
+    value: BigNumber.Value | null | undefined,
+    decimals: number
+): string {
+    if (value === null || value === undefined) return "—";
+    const n = new BigNumber(value);
+    if (n.isNaN()) return "—";
+    return `$${fmtAmount(n.toFixed(decimals), decimals)}`;
+}
+
 export function fmtPercent(value: string | number): string {
     const n = new BigNumber(value);
     if (n.isNaN()) return "—";

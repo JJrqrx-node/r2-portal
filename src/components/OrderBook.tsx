@@ -1,7 +1,7 @@
 import {useState} from "react";
 import BigNumber from "bignumber.js";
 import type {MarketSnapshot} from "../hooks/useMarket";
-import {fmtAmount, fmtUSD} from "../lib/format";
+import {fmtAmount, fmtUSD, fmtUSDFixed} from "../lib/format";
 
 export interface OrderBookFill {
     side: "buy" | "sell";
@@ -289,18 +289,18 @@ function Row({
                         {side === "ask" ? "Best Ask" : "Best Bid"}
                     </div>
                     <div className={`${priceColor} text-base font-semibold`}>
-                        {row.usdPrice ? fmtUSD(row.usdPrice) : "—"}
+                        {row.usdPrice ? fmtUSDFixed(row.usdPrice, 3) : "—"}
                     </div>
                     <div className="text-[10px] text-text-muted">
-                        {fmtAmount(row.price.toFixed(4), 4)} {side === "ask" ? "ask" : "bid"}
+                        {fmtAmount(row.price.toFixed(3), 3)} {side === "ask" ? "ask" : "bid"}
                     </div>
                 </div>
                 <div className="text-right">
                     <div className="text-text-primary text-sm">
-                        {row.usdSize ? fmtUSD(row.usdSize) : "—"}
+                        {row.usdSize ? fmtUSDFixed(row.usdSize, 3) : "—"}
                     </div>
                     <div className="text-[10px] text-text-muted">
-                        {fmtAmount(row.baseAmt.toFixed(2), 2)} RQRX
+                        {fmtAmount(row.baseAmt.toFixed(0), 0)} RQRX
                     </div>
                 </div>
             </div>
@@ -331,19 +331,19 @@ function Row({
                 }
             >
                 <div className={priceColor}>
-                    <div>{row.usdPrice ? fmtUSD(row.usdPrice) : "—"}</div>
+                    <div>{row.usdPrice ? fmtUSDFixed(row.usdPrice, 3) : "—"}</div>
                     <div className="text-[10px] text-text-muted font-normal">
-                        {fmtAmount(row.price.toFixed(4), 4)}
+                        {fmtAmount(row.price.toFixed(3), 3)}
                     </div>
                 </div>
                 <div className="text-right text-text-primary">
-                    <div>{row.usdSize ? fmtUSD(row.usdSize) : "—"}</div>
+                    <div>{row.usdSize ? fmtUSDFixed(row.usdSize, 3) : "—"}</div>
                     <div className="text-[10px] text-text-muted font-normal">
-                        {fmtAmount(row.baseAmt.toFixed(2), 2)} RQRX
+                        {fmtAmount(row.baseAmt.toFixed(0), 0)} RQRX
                     </div>
                 </div>
                 <div className="text-right text-text-secondary">
-                    <div>{row.cumUsd ? fmtUSD(row.cumUsd) : "—"}</div>
+                    <div>{row.cumUsd ? fmtUSDFixed(row.cumUsd, 3) : "—"}</div>
                 </div>
             </div>
         </div>

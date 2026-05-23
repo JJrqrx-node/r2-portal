@@ -3,7 +3,7 @@
 
 import BigNumber from "bignumber.js";
 import type {MarketSnapshot} from "../hooks/useMarket";
-import {fmtAmount, fmtUSD} from "../lib/format";
+import {fmtAmount, fmtUSDFixed} from "../lib/format";
 
 interface Props {
     snapshot: MarketSnapshot | null;
@@ -108,15 +108,15 @@ export function TradesPanel({snapshot, ethUsd}: Props) {
                             className="grid grid-cols-3 gap-2 px-4 py-1 text-xs font-mono hover:bg-white/[0.02]"
                         >
                             <div className={sideColor}>
-                                <div>{rqrxUsd ? fmtUSD(rqrxUsd) : "—"}</div>
+                                <div>{rqrxUsd ? fmtUSDFixed(rqrxUsd, 3) : "—"}</div>
                                 <div className="text-[10px] text-text-muted font-normal">
-                                    {fmtAmount(r.price.toFixed(4), 4)}
+                                    {fmtAmount(r.price.toFixed(3), 3)}
                                 </div>
                             </div>
                             <div className="text-right text-text-primary">
-                                <div>{usdSize ? fmtUSD(usdSize) : "—"}</div>
+                                <div>{usdSize ? fmtUSDFixed(usdSize, 3) : "—"}</div>
                                 <div className="text-[10px] text-text-muted font-normal">
-                                    {fmtAmount(r.baseAmt.toFixed(2), 2)} RQRX
+                                    {fmtAmount(r.baseAmt.toFixed(0), 0)} RQRX
                                 </div>
                             </div>
                             <div className="text-right text-text-muted">
