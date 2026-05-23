@@ -4,18 +4,55 @@
 
 :root {
     color-scheme: dark;
+    --bg-base: #08090c;
+    --bg-panel: #0e1014;
+    --bg-elevated: #14171c;
+    --bg-border: #1f242c;
+    --bg-border-strong: #2a313b;
+    --text-primary: #e6e8ec;
+    --text-secondary: #9aa3b2;
+    --text-muted: #6a7280;
+    --accent-primary: #10b981;
+    --accent-primary-dark: #047857;
 }
 
-html, body, #root {
+* {
+    box-sizing: border-box;
+}
+
+html,
+body,
+#root {
     height: 100%;
     margin: 0;
-    background-color: #06080a;
-    color: #e5e7eb;
-    font-family: Inter, system-ui, -apple-system, sans-serif;
+    background-color: var(--bg-base);
+    color: var(--text-primary);
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+        sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: "ss01", "cv11";
 }
 
-/* Subtle scrollbar */
+/* All numeric values use tabular figures so columns never shift width */
+.font-mono,
+input[type="number"],
+input[inputmode="decimal"],
+input[inputmode="numeric"] {
+    font-variant-numeric: tabular-nums lining-nums;
+    font-feature-settings: "tnum", "lnum", "calt" 0;
+}
+
+/* Selection */
+::selection {
+    background: rgba(16, 185, 129, 0.28);
+    color: var(--text-primary);
+}
+
+/* Scrollbars — subtle, no track */
 ::-webkit-scrollbar {
     width: 8px;
     height: 8px;
@@ -24,9 +61,50 @@ html, body, #root {
     background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-    background: #1d2932;
+    background: var(--bg-border);
     border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-    background: #28394a;
+    background: var(--bg-border-strong);
+}
+
+/* Firefox */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: var(--bg-border) transparent;
+}
+
+/* Focus ring — emerald glow on interactive elements */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[role="button"]:focus-visible,
+[role="tab"]:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.35);
+    border-color: var(--accent-primary);
+}
+
+/* Remove number input spinners — institutional UIs use mono-width digits, not arrows */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+input[type="number"] {
+    -moz-appearance: textfield;
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
 }

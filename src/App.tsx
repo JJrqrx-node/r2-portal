@@ -45,64 +45,113 @@ export default function App() {
 
     const locked = !session;
 
+    const tabClass = (active: boolean) =>
+        active
+            ? "text-text-primary border-b-2 border-accent-primary pb-[14px] -mb-[14px] px-1 text-[13px] font-medium tracking-wide transition-colors duration-fast"
+            : "text-text-secondary hover:text-text-primary border-b-2 border-transparent pb-[14px] -mb-[14px] px-1 text-[13px] font-medium tracking-wide transition-colors duration-fast";
+
     return (
         <div className="min-h-screen flex flex-col bg-bg-base text-text-primary">
             <header className="border-b border-bg-border bg-bg-panel">
-                <div className="px-6 py-3 flex items-center justify-between flex-wrap gap-2">
-                    <div className="flex items-center gap-3">
-                        <div className="w-7 h-7 rounded-md bg-gradient-to-br from-accent-primary to-emerald-700 flex items-center justify-center font-bold text-bg-base text-sm leading-none">
-                            <span>
-                                R<sup className="text-[9px]">2</sup>
-                            </span>
-                        </div>
-                        <div>
-                            <div className="text-text-primary font-semibold leading-tight">
-                                R2 DEX
-                            </div>
-                            <div className="text-text-muted text-[10px] uppercase tracking-wider">
-                                Built by JJrqrx
-                            </div>
+                <div className="px-6 h-14 flex items-center justify-between gap-6">
+                    <div className="flex items-center gap-3 select-none">
+                        <svg
+                            viewBox="0 0 240 48"
+                            width="110"
+                            height="22"
+                            role="img"
+                            aria-label="R2DEX"
+                            className="shrink-0"
+                        >
+                            <text
+                                x="0"
+                                y="36"
+                                fontFamily="Inter, system-ui, sans-serif"
+                                fontWeight={700}
+                                fontSize={32}
+                                letterSpacing="-0.02em"
+                                fill="#e6e8ec"
+                            >
+                                R
+                            </text>
+                            <text
+                                x="22"
+                                y="20"
+                                fontFamily="Inter, system-ui, sans-serif"
+                                fontWeight={700}
+                                fontSize={14}
+                                fill="#e6e8ec"
+                            >
+                                2
+                            </text>
+                            <rect
+                                x="38"
+                                y="14"
+                                width="2"
+                                height="24"
+                                fill="#10b981"
+                            />
+                            <text
+                                x="50"
+                                y="34"
+                                fontFamily="Inter, system-ui, sans-serif"
+                                fontWeight={500}
+                                fontSize={22}
+                                letterSpacing="0.04em"
+                                fill="#e6e8ec"
+                            >
+                                DEX
+                            </text>
+                        </svg>
+                        <div className="hidden sm:block text-[10px] uppercase tracking-[0.14em] text-text-muted border-l border-bg-border pl-3 leading-none">
+                            R-Squared Network
                         </div>
                     </div>
-                    <nav className="flex items-center gap-2 text-sm">
+                    <nav className="flex items-center gap-6">
                         <button
                             onClick={() => setActiveTab("wallet")}
-                            className={
-                                activeTab === "wallet"
-                                    ? "text-text-primary border-b-2 border-accent-primary pb-3 -mb-3 px-2"
-                                    : "text-text-muted hover:text-text-primary px-2"
-                            }
+                            className={tabClass(activeTab === "wallet")}
                         >
                             Wallet
                         </button>
                         <button
                             onClick={() => setActiveTab("trade")}
-                            className={
-                                activeTab === "trade"
-                                    ? "text-text-primary border-b-2 border-accent-primary pb-3 -mb-3 px-2"
-                                    : "text-text-muted hover:text-text-primary px-2"
-                            }
+                            className={tabClass(activeTab === "trade")}
                         >
                             Trade
                         </button>
                         {bridgeEnabled && (
                             <button
                                 onClick={() => setActiveTab("bridge")}
-                                className={
-                                    activeTab === "bridge"
-                                        ? "text-text-primary border-b-2 border-accent-primary pb-3 -mb-3 px-2"
-                                        : "text-text-muted hover:text-text-primary px-2"
-                                }
+                                className={tabClass(activeTab === "bridge")}
                             >
-                                Bridge
+                                <span className="flex items-center gap-1.5">
+                                    Bridge
+                                    <span className="text-[9px] uppercase tracking-[0.12em] text-accent-warn font-semibold">
+                                        Alpha
+                                    </span>
+                                </span>
                             </button>
                         )}
                         <button
                             onClick={() => setShowSettings(true)}
-                            className="text-text-muted hover:text-text-primary px-2"
+                            className="text-text-muted hover:text-text-primary transition-colors duration-fast w-8 h-8 inline-flex items-center justify-center rounded"
                             aria-label="Settings"
                         >
-                            ⚙
+                            <svg
+                                width="16"
+                                height="16"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="1.6"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                            >
+                                <circle cx="12" cy="12" r="3" />
+                                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                            </svg>
                         </button>
                     </nav>
                 </div>

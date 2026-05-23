@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 48" width="240" height="48" role="img" aria-label="R2DEX">
+  <style>
+    .r2 { font: 700 32px Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: -0.02em; fill: #e6e8ec; }
+    .sup { font: 700 14px Inter, ui-sans-serif, system-ui, sans-serif; fill: #e6e8ec; }
+    .dex { font: 500 22px Inter, ui-sans-serif, system-ui, sans-serif; letter-spacing: 0.04em; fill: #e6e8ec; }
+  </style>
+  <text x="0" y="36" class="r2">R</text>
+  <text x="22" y="20" class="sup">2</text>
+  <rect x="38" y="14" width="2" height="24" fill="#10b981"/>
+  <text x="50" y="34" class="dex">DEX</text>
+</svg>
