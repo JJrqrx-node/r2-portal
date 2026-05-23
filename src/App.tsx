@@ -32,26 +32,14 @@ export default function App() {
 
     const [showSettings, setShowSettings] = useState(false);
     const [showTerms, setShowTerms] = useState(false);
-    // Hidden bridge tab: enabled by ?bridge=1 in the URL (or localStorage
-    // "r2:bridge:enabled"="1"). Stored in localStorage once the flag is seen
-    // so users don't have to keep the query param.
-    const bridgeEnabled = (() => {
-        try {
-            if (typeof window === "undefined") return false;
-            const params = new URLSearchParams(window.location.search);
-            if (params.get("bridge") === "1") {
-                localStorage.setItem("r2:bridge:enabled", "1");
-                return true;
-            }
-            if (params.get("bridge") === "0") {
-                localStorage.removeItem("r2:bridge:enabled");
-                return false;
-            }
-            return localStorage.getItem("r2:bridge:enabled") === "1";
-        } catch {
-            return false;
-        }
-    })();
+    // Hidden bridge tab: only visible when the signed-in R-Squared account
+    // name is in BRIDGE_ALLOWLIST. No URL param, no localStorage flag — the
+    // gate is the wallet identity itself. Users not on the allowlist never
+    // see the tab, the BridgePanel never mounts, and EES /settings never
+    // fires from their browser.
+    const BRIDGE_ALLOWLIST = ["jj-test2"];
+    const bridgeEnabled =
+        !!session?.name && BRIDGE_ALLOWLIST.includes(session.name);
     const [activeTab, setActiveTab] = useState<"wallet" | "trade" | "bridge">(
         "wallet"
     );
@@ -142,7 +130,7 @@ export default function App() {
                         />
                     </div>
                 </main>
-            ) : activeTab === "bridge" ? (
+            ) : activeTab === "bridge" && bridgeEnabled ? (
                 <main className="flex-1 px-6 py-6">
                     <div className="max-w-6xl mx-auto flex flex-col gap-4">
                         <LoginPanel />
