@@ -461,13 +461,6 @@ export function BridgePanel() {
 
     return (
         <div className="flex flex-col gap-4 max-w-3xl mx-auto w-full">
-            <div className="bg-accent-primary/10 border border-accent-primary/40 rounded-md px-4 py-2 text-xs text-accent-primary">
-                ALPHA — hidden test feature. Bridge wraps the official R-Squared
-                EES backend. Funds are protected by SHA-256 hashlocks on both
-                chains; if anything fails, refund is available after the
-                timelock expires.
-            </div>
-
             {/* Form */}
             <div className="bg-bg-panel border border-bg-border rounded-md p-6">
                 <div className="font-semibold mb-4">New bridge</div>
