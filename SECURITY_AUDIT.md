@@ -111,7 +111,7 @@ Grepped our `src/` for:
 **Verdict:** Migrated; legacy token must be deleted.
 
 ### Previous state
-- A GitHub Personal Access Token (`REDACTED_LEGACY_PAT`) was used for `git push` operations from this environment. Tokens with `repo` scope can read and write any repo the user can access, which is broader than needed.
+- A long-lived GitHub Personal Access Token with `repo` scope was previously used for `git push` operations from this environment. Tokens with `repo` scope can read and write any repo the user can access, which is broader than needed. The token has since been deleted (see Current state).
 
 ### Current state
 - The Perplexity GitHub connector has been authorized against the `eternalcapitol` GitHub account.
@@ -218,7 +218,7 @@ The portal already has the following protections:
 
 | # | Item | Severity | Owner |
 |---|------|----------|-------|
-| 1 | Delete legacy GitHub PAT at https://github.com/settings/tokens | Medium | User |
+| 1 | ~~Delete legacy GitHub PAT~~ — completed 2026-05-23 | Medium | Done |
 | 2 | Add memo encryption when a memo field is exposed in the UI | Low | Dev |
 | 3 | Add CSP headers via `vercel.json` | Low | Dev |
 | 4 | Move registrar rate-limit to durable store (KV) | Low | Dev |
