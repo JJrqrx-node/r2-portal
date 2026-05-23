@@ -12,6 +12,7 @@
 import {PrivateKey, key as keyUtils} from "@r-squared/rsquared-js";
 import {sha256} from "./hash";
 import {getAccount} from "./chain";
+import {requestAccounts as r2RequestAccounts, disconnect as r2Disconnect} from "./r2wallet";
 import {
     clearStoredWallet,
     decryptStored,
@@ -82,11 +83,33 @@ async function verifyKeysMatchAccount(
 
 // --- In-memory session -----------------------------------------------------
 
+// Where the session came from. "brainkey" sessions have privKeys in memory
+// and can sign anything locally. "extension" sessions are read-only at the
+// dapp layer — every signing call site must check `source` and route to
+// `window.rsquared.signTransaction(...)` instead of using local WIFs.
+export type SessionSource = "brainkey" | "extension";
+
 export interface UnlockedSession {
     name: string;
     accountId: string;
     pubkeys: Record<KeyRole, string>;
-    privKeys: Record<KeyRole, string>;
+    // Only populated for brainkey sessions. Extension sessions have no WIFs
+    // exposed to the page — the extension holds them in its own storage.
+    privKeys?: Record<KeyRole, string>;
+    source: SessionSource;
+}
+
+// Helper for components that need a brain-key WIF to sign locally. Returns
+// null for extension sessions so callers can show a friendly notice instead
+// of crashing on `session.privKeys.active`.
+export function getActiveWif(s: UnlockedSession | null): string | null {
+    if (!s) return null;
+    if (s.source === "extension") return null;
+    return s.privKeys?.active ?? null;
+}
+
+export function canSignLocally(s: UnlockedSession | null): boolean {
+    return getActiveWif(s) !== null;
 }
 
 let session: UnlockedSession | null = null;
@@ -114,9 +137,19 @@ export function lock(): void {
     if (session) {
         try {
             // Best-effort: replace key material before discarding the ref.
-            session.privKeys = {active: "", owner: "", memo: ""};
+            if (session.privKeys) {
+                session.privKeys = {active: "", owner: "", memo: ""};
+            }
         } catch {
             // ignore
+        }
+        // Tell the extension we're disconnecting so its UI updates too.
+        if (session.source === "extension") {
+            try {
+                void r2Disconnect();
+            } catch {
+                // ignore
+            }
         }
     }
     session = null;
@@ -179,7 +212,8 @@ async function buildSessionFromBrainKey(
             active: chosen.active.wif,
             owner: chosen.owner.wif,
             memo: chosen.memo.wif
-        }
+        },
+        source: "brainkey"
     };
 
     // Help GC drop the source strings.
@@ -209,6 +243,51 @@ export async function unlockWithPassphrase(
 ): Promise<UnlockedSession> {
     const {name, brainkey} = await decryptStored(passphrase);
     const built = await buildSessionFromBrainKey(name, brainkey);
+    session = built;
+    emit();
+    return session;
+}
+
+// --- Extension-sourced sessions -------------------------------------------
+
+// Verify the on-chain account exists AND its active authority contains the
+// pubkey the extension just handed us. We never trust the extension's claim
+// about the account name + pubkey without checking the chain.
+async function buildSessionFromExtension(
+    accountName: string,
+    activePubKey: string
+): Promise<UnlockedSession> {
+    const trimmedName = accountName.trim().toLowerCase();
+    if (!trimmedName) throw new Error("Extension returned an empty account name");
+    if (!activePubKey) throw new Error("Extension returned an empty active key");
+
+    const match = await verifyKeysMatchAccount(trimmedName, [activePubKey]);
+    if (!match) {
+        throw new Error(
+            "Extension active key is not authorized on this account on chain"
+        );
+    }
+
+    return {
+        name: trimmedName,
+        accountId: match.id,
+        pubkeys: {
+            // We only know the active key from the extension. owner/memo are
+            // unknown to the page; we mirror active so existing UI that reads
+            // pubkeys.active still works.
+            active: activePubKey,
+            owner: "",
+            memo: activePubKey
+        },
+        source: "extension"
+    };
+}
+
+// Public: ask the R2 Wallet extension for the user's selected account and
+// open a read-only session. NO private keys ever enter this page.
+export async function unlockWithExtension(): Promise<UnlockedSession> {
+    const {accountName, activePubKey} = await r2RequestAccounts();
+    const built = await buildSessionFromExtension(accountName, activePubKey);
     session = built;
     emit();
     return session;

@@ -11,14 +11,18 @@ import {useState} from "react";
 import {useWallet} from "../hooks/useWallet";
 import {SignupPanel} from "./SignupPanel";
 
-type Tab = "signin" | "create";
+type Tab = "signin" | "create" | "extension";
+
+const R2_WALLET_DOWNLOAD_URL = "https://r2-wallet-download.vercel.app";
 
 export function LoginPanel() {
     const {
         session,
         storedWalletName,
+        extensionAvailable,
         loginWithBrainKey,
         loginWithPassphrase,
+        loginWithExtension,
         lock,
         signOut
     } = useWallet();
@@ -63,10 +67,31 @@ export function LoginPanel() {
                 <div className="text-text-muted text-[10px] font-mono mt-1">
                     {session.accountId || "—"}
                 </div>
+                <div className="mt-2">
+                    <span
+                        className={
+                            "inline-block text-[9px] font-mono px-1.5 py-0.5 rounded border " +
+                            (session.source === "extension"
+                                ? "border-accent-primary text-accent-primary"
+                                : "border-bg-border text-text-muted")
+                        }
+                        title={
+                            session.source === "extension"
+                                ? "Signed in via the R2 Wallet browser extension. Keys stay in the extension."
+                                : "Signed in with brain key. Keys are held in this tab's memory only."
+                        }
+                    >
+                        {session.source === "extension"
+                            ? "R2 WALLET EXTENSION"
+                            : "BRAIN KEY"}
+                    </span>
+                </div>
                 <div className="text-text-muted text-[10px] leading-relaxed pt-3 mt-3 border-t border-bg-border">
-                    {storedWalletName
-                        ? "Encrypted backup saved on this device. Reload-safe — re-enter your passphrase to unlock next time."
-                        : "Session is in memory only. Closing this tab will sign you out."}
+                    {session.source === "extension"
+                        ? "Connected to the R2 Wallet extension. Your keys never leave the extension. Trading and bridge signing via extension are coming — sign in with a brain key to trade today."
+                        : storedWalletName
+                          ? "Encrypted backup saved on this device. Reload-safe — re-enter your passphrase to unlock next time."
+                          : "Session is in memory only. Closing this tab will sign you out."}
                 </div>
             </div>
         );
@@ -78,7 +103,13 @@ export function LoginPanel() {
     }
 
     // --- 3. Fresh device --------------------------------------------------
-    return <FreshPanel loginWithBrainKey={loginWithBrainKey} />;
+    return (
+        <FreshPanel
+            loginWithBrainKey={loginWithBrainKey}
+            loginWithExtension={loginWithExtension}
+            extensionAvailable={extensionAvailable}
+        />
+    );
 }
 
 // =====================================================================
@@ -174,13 +205,17 @@ function ReturningPanel({
 // =====================================================================
 
 function FreshPanel({
-    loginWithBrainKey
+    loginWithBrainKey,
+    loginWithExtension,
+    extensionAvailable
 }: {
     loginWithBrainKey: (
         accountName: string,
         brainkey: string,
         persistWithPassphrase?: string
     ) => Promise<void>;
+    loginWithExtension: () => Promise<void>;
+    extensionAvailable: boolean;
 }) {
     const [tab, setTab] = useState<Tab>("create");
     const [name, setName] = useState("");
@@ -190,6 +225,20 @@ function FreshPanel({
     const [passphrase2, setPassphrase2] = useState("");
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState<string | null>(null);
+    const [extBusy, setExtBusy] = useState(false);
+    const [extErr, setExtErr] = useState<string | null>(null);
+
+    const connectExtension = async () => {
+        setExtErr(null);
+        setExtBusy(true);
+        try {
+            await loginWithExtension();
+        } catch (e) {
+            setExtErr(e instanceof Error ? e.message : "connection failed");
+        } finally {
+            setExtBusy(false);
+        }
+    };
 
     const submit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -231,11 +280,12 @@ function FreshPanel({
                 </div>
             </div>
 
-            <div className="flex gap-1 mb-3 text-[10px] font-mono">
+            <div className="flex flex-wrap gap-1 mb-3 text-[10px] font-mono">
                 {(
                     [
                         {key: "create", label: "Create wallet"},
-                        {key: "signin", label: "Sign in to existing wallet"}
+                        {key: "signin", label: "Sign in with brain key"},
+                        {key: "extension", label: "Connect R2 Wallet"}
                     ] as {key: Tab; label: string}[]
                 ).map(t => (
                     <button
@@ -243,6 +293,7 @@ function FreshPanel({
                         onClick={() => {
                             setTab(t.key);
                             setErr(null);
+                            setExtErr(null);
                         }}
                         className={
                             "px-2 py-0.5 rounded " +
@@ -349,6 +400,67 @@ function FreshPanel({
                         // session state updates via the hook; nothing to do
                     }}
                 />
+            )}
+
+            {tab === "extension" && (
+                <div className="space-y-3">
+                    <div className="text-text-secondary text-xs leading-relaxed">
+                        Sign in with the R2 Wallet browser extension. Your
+                        keys stay inside the extension — r2dex.io never sees
+                        your brain key or private keys.
+                    </div>
+
+                    {extensionAvailable ? (
+                        <>
+                            <button
+                                type="button"
+                                onClick={connectExtension}
+                                disabled={extBusy}
+                                className="w-full bg-accent-primary text-bg-base font-semibold py-1.5 rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed hover:bg-emerald-400"
+                            >
+                                {extBusy
+                                    ? "Waiting for extension…"
+                                    : "Connect R2 Wallet"}
+                            </button>
+                            {extErr && (
+                                <div className="text-accent-ask text-xs font-mono break-words">
+                                    {extErr}
+                                </div>
+                            )}
+                            <div className="text-text-muted text-[10px] leading-relaxed pt-2 border-t border-bg-border space-y-1">
+                                <div>
+                                    Phase 1: read-only sign-in. View balances,
+                                    open orders, and history.
+                                </div>
+                                <div>
+                                    Trading and bridge signing through the
+                                    extension are coming soon. For now, sign
+                                    in with a brain key to place orders.
+                                </div>
+                            </div>
+                        </>
+                    ) : (
+                        <>
+                            <div className="bg-bg-base border border-bg-border rounded p-3 text-xs text-text-secondary leading-relaxed">
+                                R2 Wallet extension not detected in this
+                                browser. Install it to connect with one click
+                                instead of pasting your brain key.
+                            </div>
+                            <a
+                                href={R2_WALLET_DOWNLOAD_URL}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="block w-full text-center bg-accent-primary text-bg-base font-semibold py-1.5 rounded text-sm hover:bg-emerald-400"
+                            >
+                                Install R2 Wallet
+                            </a>
+                            <div className="text-text-muted text-[10px] leading-relaxed pt-2 border-t border-bg-border">
+                                After installing, reload this page and your
+                                Connect R2 Wallet button will appear here.
+                            </div>
+                        </>
+                    )}
+                </div>
             )}
         </div>
     );

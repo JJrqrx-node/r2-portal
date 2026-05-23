@@ -16,19 +16,27 @@ import {
     onSessionChange,
     signOut as walletSignOut,
     unlockWithBrainKey,
+    unlockWithExtension,
     unlockWithPassphrase
 } from "../lib/wallet";
 import {getStoredWalletName} from "../lib/walletStorage";
+import {
+    isExtensionAvailable,
+    subscribeSessionLifecycle,
+    waitForProvider
+} from "../lib/r2wallet";
 
 export interface WalletState {
     session: ReturnType<typeof getSession>;
     storedWalletName: string | null; // name of the saved wallet if any
+    extensionAvailable: boolean;
     loginWithBrainKey: (
         accountName: string,
         brainkey: string,
         persistWithPassphrase?: string
     ) => Promise<void>;
     loginWithPassphrase: (passphrase: string) => Promise<void>;
+    loginWithExtension: () => Promise<void>;
     lock: () => void;
     signOut: () => void;
 }
@@ -37,6 +45,9 @@ export function useWallet(): WalletState {
     const [session, setSession] = useState(getSession());
     const [storedWalletName, setStoredWalletName] = useState<string | null>(
         () => (hasStoredWallet() ? getStoredWalletName() : null)
+    );
+    const [extensionAvailable, setExtensionAvailable] = useState<boolean>(() =>
+        isExtensionAvailable()
     );
 
     useEffect(() => {
@@ -47,6 +58,36 @@ export function useWallet(): WalletState {
             );
         });
     }, []);
+
+    // The extension's content script may not have injected yet at first paint.
+    // Wait briefly and re-check so the LoginPanel can switch its CTA from
+    // "Install R2 Wallet" to "Connect R2 Wallet" without a manual refresh.
+    useEffect(() => {
+        let cancelled = false;
+        waitForProvider(3000).then(p => {
+            if (cancelled) return;
+            setExtensionAvailable(!!p);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    // When the extension is the source of the current session, react to its
+    // own disconnect / account-switch events by ending the dapp session.
+    useEffect(() => {
+        if (!session || session.source !== "extension") return;
+        const unsub = subscribeSessionLifecycle(event => {
+            // disconnect  -> user clicked Disconnect inside the extension
+            // accountsChanged -> user switched to a different account; safest
+            //                    behaviour is to sign out and let them connect
+            //                    again to refresh the on-chain verification.
+            if (event === "disconnect" || event === "accountsChanged") {
+                walletLock();
+            }
+        });
+        return unsub;
+    }, [session]);
 
     const loginWithBrainKey = useCallback(
         async (
@@ -68,6 +109,11 @@ export function useWallet(): WalletState {
         setSession(getSession());
     }, []);
 
+    const loginWithExtension = useCallback(async () => {
+        await unlockWithExtension();
+        setSession(getSession());
+    }, []);
+
     const lock = useCallback(() => {
         walletLock();
     }, []);
@@ -80,8 +126,10 @@ export function useWallet(): WalletState {
     return {
         session,
         storedWalletName,
+        extensionAvailable,
         loginWithBrainKey,
         loginWithPassphrase,
+        loginWithExtension,
         lock,
         signOut
     };
