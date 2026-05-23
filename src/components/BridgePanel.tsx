@@ -609,18 +609,18 @@ export function BridgePanel() {
                 </button>
 
                 <div className="text-[10px] text-text-muted mt-3 leading-relaxed">
-                    Fees: 1.5% taken by EES on the receiving side, plus
-                    Ethereum gas (paid by you) and a small R-Squared chain
-                    fee. Bridge typically completes in 5-15 minutes once both
-                    sides settle.
+                    Fees: flat 0.006 ETH deposit fee or flat 0.015 RQETH
+                    withdraw fee taken by EES, plus Ethereum gas (paid by
+                    you) and a small R-Squared chain fee. Bridge typically
+                    completes in 5-15 minutes once both sides settle.
                 </div>
 
-                <div className="text-[11px] text-accent-primary/80 mt-3 leading-relaxed border border-accent-primary/30 bg-accent-primary/5 rounded p-3">
-                    You can close this tab while the bridge runs. Your job is
-                    saved locally (encrypted) and will resume when you sign
-                    back in with the same wallet. You only need to be on this
-                    page for the final Redeem step, when MetaMask will prompt
-                    you to sign.
+                <div className="text-[11px] text-accent-ask mt-3 leading-relaxed border border-accent-ask/30 bg-accent-ask/5 rounded p-3">
+                    Keep this tab open until the bridge completes. The
+                    redemption secret lives in this tab’s memory only and
+                    is never written to disk — closing or hard-refreshing
+                    the tab will lose it, and your funds will only be
+                    recoverable by waiting for the 72h timelock refund.
                 </div>
             </div>
 
