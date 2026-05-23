@@ -32,14 +32,12 @@ export default function App() {
 
     const [showSettings, setShowSettings] = useState(false);
     const [showTerms, setShowTerms] = useState(false);
-    // Hidden bridge tab: only visible when the signed-in R-Squared account
-    // name is in BRIDGE_ALLOWLIST. No URL param, no localStorage flag — the
-    // gate is the wallet identity itself. Users not on the allowlist never
-    // see the tab, the BridgePanel never mounts, and EES /settings never
-    // fires from their browser.
-    const BRIDGE_ALLOWLIST = ["jj-test3"];
-    const bridgeEnabled =
-        !!session?.name && BRIDGE_ALLOWLIST.includes(session.name);
+    // Bridge tab: open to every signed-in R-Squared user as of v0.1.
+    // The BridgePanel still requires a signed-in session (`!!session`) so
+    // EES /settings never fires from logged-out browsers, but there is no
+    // longer an account-name allowlist. Users see an `alpha` label on the
+    // tab and the same risk disclosure on first interaction.
+    const bridgeEnabled = !!session?.name;
     const [activeTab, setActiveTab] = useState<"wallet" | "trade" | "bridge">(
         "wallet"
     );

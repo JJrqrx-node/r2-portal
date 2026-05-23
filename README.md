@@ -33,7 +33,7 @@ npm install
 npm run dev
 ```
 
-The portal will be available at `http://localhost:5173`. It will connect to the live R-Squared mainnet WSS nodes by default — there is currently no testnet stub. Use `jj-test3` (or any account on the `jj-test3` bridge allowlist) for bridge testing.
+The portal will be available at `http://localhost:5173`. It will connect to the live R-Squared mainnet WSS nodes by default — there is currently no testnet stub. Any signed-in R-Squared account can exercise the bridge flow against mainnet — there is no allowlist.
 
 ### Build for production
 
@@ -104,7 +104,7 @@ index.html
 
 ### Bridge flow
 
-The bridge is gated behind a hidden tab (`?bridge=1`) and an allowlist of R-Squared account names. See `THREAT_MODEL.md` §4.5 for the full trust model.
+The bridge tab is visible to any signed-in R-Squared account (no allowlist as of v0.1). See `THREAT_MODEL.md` §4.5 for the full trust model. The bridge is `alpha` — use small amounts first.
 
 **Deposit (ETH → RQETH):**
 1. Portal grosses up the user's typed ETH amount by the flat EES fee (0.006 ETH) so the user receives exactly what they typed in RQETH.

@@ -54,7 +54,7 @@ A formal bug bounty program is not yet open. We may add one after the first exte
 
 ## Things you should not do
 
-- Do not test against production with real user funds. Use the `jj-test3` testnet allowlist if you need to exercise the bridge flow.
+- Do not test against production with other people's funds. Use a small amount of your own ETH for any bridge testing — the bridge is open to all signed-in users and runs against R-Squared's EES contracts on Ethereum mainnet.
 - Do not exfiltrate user data, even to demonstrate impact.
 - Do not run denial-of-service tests against `r2dex.io`, the R-Squared nodes, or the EES service.
 

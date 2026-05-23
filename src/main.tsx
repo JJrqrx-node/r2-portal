@@ -5,9 +5,8 @@ import "./index.css";
 import App from "./App";
 
 // One-time cleanup: purge the legacy `?bridge=1` localStorage flag from any
-// browser that visited the alpha during the first gating scheme. The new
-// gate is identity-based (signed-in account name allowlist) and does not
-// use this key.
+// browser that visited the alpha during the first gating scheme. The bridge
+// is now open to every signed-in R-Squared account and does not use this key.
 try {
     localStorage.removeItem("r2:bridge:enabled");
     localStorage.removeItem("r2:bridge:secret");

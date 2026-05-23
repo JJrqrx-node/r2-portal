@@ -13,7 +13,7 @@ The portal is a single-page React/Vite application served as static files from V
 Two main user flows:
 
 1. **Trade flow** — connect with a brain key, sign R-Squared limit orders client-side, broadcast over WebSocket to one of three hardcoded R-Squared nodes.
-2. **Bridge flow** (hidden behind an allowlist tab) — bridge ETH ↔ RQETH using R-Squared's external EES bridge service. The portal coordinates an HTLC on each side; **the EES bridge contracts on Ethereum and the EES backend itself are operated by R-Squared and are out of scope for this codebase**.
+2. **Bridge flow** (open to all signed-in users as of v0.1, labeled `alpha`) — bridge ETH ↔ RQETH using R-Squared's external EES bridge service. The portal coordinates an HTLC on each side; **the EES bridge contracts on Ethereum and the EES backend itself are operated by R-Squared and are out of scope for this codebase**.
 
 ---
 
