@@ -30,6 +30,7 @@
 
 import {useCallback, useEffect, useState} from "react";
 import {useWallet} from "../hooks/useWallet";
+import {ExtensionSigningNotice} from "./ExtensionSigningNotice";
 import {formatChainError} from "../lib/chainError";
 import * as ees from "../lib/bridge/eesClient";
 import * as eth from "../lib/bridge/eth";
@@ -185,6 +186,16 @@ export function BridgePanel() {
 
     useEffect(() => {
         if (!session) {
+            setJobsUnlocked(false);
+            setJobs([]);
+            job.lockJobs();
+            return;
+        }
+        // Extension-sourced sessions have no WIF on the page — the bridge
+        // job store needs the active key to encrypt secrets. Phase 2 will
+        // route this through the extension. For now we stay locked and the
+        // BridgePanel render block surfaces a friendly notice instead.
+        if (!session.privKeys?.active) {
             setJobsUnlocked(false);
             setJobs([]);
             job.lockJobs();
@@ -359,12 +370,16 @@ export function BridgePanel() {
                     depositGrossWei
                 );
             } else {
+                // Bridge UI is only rendered for brainkey sessions —
+                // extension sessions are filtered out by the render guard
+                // earlier in this component, so privKeys is always present
+                // here at runtime.
                 await runWithdrawStep1(
                     publicJob,
                     secret,
                     settings,
                     session.accountId,
-                    session.privKeys.active,
+                    session.privKeys!.active,
                     ethAddress
                 );
             }
@@ -397,7 +412,9 @@ export function BridgePanel() {
                         settings,
                         picked?.provider ?? null,
                         session?.accountId ?? null,
-                        session?.privKeys.active ?? null
+                        // Polling only runs after jobsUnlocked, which itself
+                        // requires a brainkey session (see useEffect above).
+                        session?.privKeys?.active ?? null
                     );
                 } catch {
                     // Swallow; the UI will surface real errors when the user
@@ -426,6 +443,14 @@ export function BridgePanel() {
                 </div>
             </div>
         );
+    }
+
+    if (session.source === "extension") {
+        // Bridge jobs encrypt their secrets with the active WIF and HTLC
+        // ops are signed locally — neither is possible through the
+        // extension yet. Show a clear notice instead of letting the panel
+        // try to read session.privKeys.active and crash.
+        return <ExtensionSigningNotice feature="Bridge" variant="block" />;
     }
 
     if (settingsError) {
@@ -789,12 +814,15 @@ function JobRow({
         setErr(null);
         setActing(true);
         try {
+            // JobRow only renders for sessions that already passed the
+            // brainkey check at the top of BridgePanel, so privKeys is
+            // always defined here at runtime.
             await advanceJob(
                 j,
                 settings,
                 provider,
                 session.accountId,
-                session.privKeys.active,
+                session.privKeys!.active,
                 true // requireUserAction = surface the next user-signed step
             );
         } catch (e) {

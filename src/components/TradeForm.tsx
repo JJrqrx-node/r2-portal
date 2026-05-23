@@ -14,7 +14,8 @@ import BigNumber from "bignumber.js";
 import type {MarketSnapshot} from "../hooks/useMarket";
 import type {FullAccount} from "../lib/chain";
 import {createLimitOrder, toChainUnits, fromChainUnits} from "../lib/tx";
-import {getSession} from "../lib/wallet";
+import {getSession, getActiveWif} from "../lib/wallet";
+import {ExtensionSigningNotice} from "./ExtensionSigningNotice";
 import {fmtUSD, fmtAmount} from "../lib/format";
 import {computeFillForSize, isBookCrossed} from "../lib/fill";
 import {formatChainError} from "../lib/chainError";
@@ -253,6 +254,14 @@ export function TradeForm({
             setErr("Wallet locked");
             return;
         }
+        const activeWif = getActiveWif(session);
+        if (!activeWif) {
+            // Extension-sourced session — trading via extension is Phase 2.
+            setErr(
+                "Trading via the R2 Wallet extension is coming. Sign in with your brain key to trade."
+            );
+            return;
+        }
         setBusy(true);
         try {
             // In bestfill mode the on-chain order uses the WORST consumed
@@ -340,7 +349,7 @@ export function TradeForm({
                 feeAssetId: base.id,
                 expirationISO: expirationIso(30),
                 fillOrKill: false,
-                activeWif: session.privKeys.active
+                activeWif
             });
             setOkMsg(`${side === "buy" ? "Buy" : "Sell"} order placed.`);
             setUsdAmount("");
@@ -586,25 +595,38 @@ export function TradeForm({
                     );
                 })()}
 
-                <button
-                    type="submit"
-                    disabled={!canSubmit}
-                    className={
-                        "w-full py-2 rounded text-sm font-semibold transition " +
-                        (side === "buy"
-                            ? "bg-accent-bid text-bg-base hover:bg-emerald-400"
-                            : "bg-accent-ask text-bg-base hover:bg-red-400") +
-                        " disabled:opacity-40 disabled:cursor-not-allowed"
-                    }
-                >
-                    {busy
-                        ? "Signing & broadcasting…"
-                        : locked
-                          ? "Unlock wallet to trade"
-                          : side === "buy"
-                            ? "Place buy limit"
-                            : "Place sell limit"}
-                </button>
+                {(() => {
+                    const s = getSession();
+                    const extensionSession = s?.source === "extension";
+                    return (
+                        <>
+                            {extensionSession && (
+                                <ExtensionSigningNotice feature="Trading" />
+                            )}
+                            <button
+                                type="submit"
+                                disabled={!canSubmit || extensionSession}
+                                className={
+                                    "w-full py-2 rounded text-sm font-semibold transition " +
+                                    (side === "buy"
+                                        ? "bg-accent-bid text-bg-base hover:bg-emerald-400"
+                                        : "bg-accent-ask text-bg-base hover:bg-red-400") +
+                                    " disabled:opacity-40 disabled:cursor-not-allowed"
+                                }
+                            >
+                                {busy
+                                    ? "Signing & broadcasting…"
+                                    : extensionSession
+                                      ? "Sign in with brain key to trade"
+                                      : locked
+                                        ? "Unlock wallet to trade"
+                                        : side === "buy"
+                                          ? "Place buy limit"
+                                          : "Place sell limit"}
+                            </button>
+                        </>
+                    );
+                })()}
 
                 {err && (
                     <div className="text-accent-ask text-xs font-mono break-words">

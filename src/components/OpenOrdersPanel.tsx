@@ -7,7 +7,8 @@ import BigNumber from "bignumber.js";
 import type {MarketSnapshot} from "../hooks/useMarket";
 import type {FullAccount, LimitOrder} from "../lib/chain";
 import {cancelLimitOrder} from "../lib/tx";
-import {getSession} from "../lib/wallet";
+import {getSession, getActiveWif} from "../lib/wallet";
+import {ExtensionSigningNotice} from "./ExtensionSigningNotice";
 import {fmtAmount, fmtUSD} from "../lib/format";
 
 interface Props {
@@ -123,11 +124,18 @@ export function OpenOrdersPanel({
         }
         setCancellingId(id);
         try {
+            const activeWif = getActiveWif(session);
+            if (!activeWif) {
+                setErr(
+                    "Cancelling orders via the R2 Wallet extension is coming. Sign in with your brain key to cancel."
+                );
+                return;
+            }
             await cancelLimitOrder({
                 feePayingAccountId: accountData.account.id,
                 orderId: id,
                 feeAssetId: snapshot?.base.id || "1.3.0",
-                activeWif: session.privKeys.active
+                activeWif
             });
             onChanged?.();
         } catch (e) {
@@ -151,6 +159,12 @@ export function OpenOrdersPanel({
             {err && (
                 <div className="px-4 py-2 bg-accent-ask/10 text-accent-ask text-xs font-mono">
                     {err}
+                </div>
+            )}
+
+            {getSession()?.source === "extension" && orders.length > 0 && (
+                <div className="px-4 py-2">
+                    <ExtensionSigningNotice feature="Cancelling orders" />
                 </div>
             )}
 
