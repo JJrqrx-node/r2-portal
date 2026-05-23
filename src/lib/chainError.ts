@@ -42,6 +42,10 @@ export function formatChainError(raw: unknown): string {
                 text = "Unknown error";
             }
         }
+        // Wallet has a pending request — user needs to check the extension popup.
+        if (/already pending/i.test(text)) {
+            return "Your wallet already has a connection request open. Click the MetaMask (or other wallet) icon in your browser toolbar and approve or reject the pending popup, then try again.";
+        }
         // EIP-1193 standard codes — replace with friendly text when message was generic.
         if (typeof obj.code === "number") {
             const code = obj.code;

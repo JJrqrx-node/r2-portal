@@ -98,9 +98,28 @@ export function onProvidersChange(cb: () => void): () => void {
 
 // --- connect helpers -------------------------------------------------------
 
+// Returns currently authorized accounts WITHOUT triggering a wallet popup.
+// Used to detect already-connected wallets so we don't re-prompt the user.
+export async function getAccounts(
+    provider: Eip1193Provider
+): Promise<string[]> {
+    try {
+        const accounts = (await provider.request({
+            method: "eth_accounts"
+        })) as string[];
+        return accounts || [];
+    } catch {
+        return [];
+    }
+}
+
 export async function requestAccounts(
     provider: Eip1193Provider
 ): Promise<string[]> {
+    // Try the silent path first — if the site is already connected, this
+    // avoids the popup and the "already pending" race entirely.
+    const existing = await getAccounts(provider);
+    if (existing.length > 0) return existing;
     const accounts = (await provider.request({
         method: "eth_requestAccounts"
     })) as string[];

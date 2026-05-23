@@ -43,6 +43,7 @@ import {
     type Eip1193Provider,
     type Eip6963ProviderDetail,
     ensureMainnet,
+    getAccounts,
     getChainId,
     listProviders,
     onProvidersChange,
@@ -135,6 +136,30 @@ export function BridgePanel() {
         const off = onProvidersChange(() => setProviders(listProviders()));
         return off;
     }, []);
+
+    // Auto-pick: if any discovered wallet already has an authorized account
+    // for r2dex.io, silently adopt it. This avoids forcing a popup when the
+    // user is already connected, and recovers cleanly from a stuck
+    // `wallet_requestPermissions` state if they approved it in the extension.
+    useEffect(() => {
+        if (picked) return; // already connected, do nothing
+        let cancelled = false;
+        (async () => {
+            for (const p of providers) {
+                const accounts = await getAccounts(p.provider);
+                if (cancelled) return;
+                if (accounts.length > 0) {
+                    setPicked(p);
+                    setEthAddress(accounts[0]);
+                    setEthConnectError(null);
+                    return;
+                }
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [providers, picked]);
 
     // --- bridge jobs unlock ----------------------------------------------
 
@@ -503,6 +528,14 @@ export function BridgePanel() {
                     fee. Bridge typically completes in 5-15 minutes once both
                     sides settle.
                 </div>
+
+                <div className="text-[11px] text-accent-primary/80 mt-3 leading-relaxed border border-accent-primary/30 bg-accent-primary/5 rounded p-3">
+                    You can close this tab while the bridge runs. Your job is
+                    saved locally (encrypted) and will resume when you sign
+                    back in with the same wallet. You only need to be on this
+                    page for the final Redeem step, when MetaMask will prompt
+                    you to sign.
+                </div>
             </div>
 
             {/* Active jobs */}
@@ -704,23 +737,23 @@ const DEPOSIT_STEPS: {phase: job.BridgePhase; label: string}[] = [
     {phase: "deposit:secret_saved", label: "Notify EES"},
     {phase: "deposit:ees_submitted", label: "Submit ETH HTLC"},
     {phase: "deposit:eth_htlc_pending", label: "Wait for Ethereum confirmations"},
-    {phase: "deposit:eth_htlc_confirming", label: "Wait for R-Squared HTLC mirror"},
-    {phase: "deposit:eth_htlc_confirmed", label: "Wait for R-Squared HTLC mirror"},
+    {phase: "deposit:eth_htlc_confirming", label: "Confirming ETH HTLC"},
+    {phase: "deposit:eth_htlc_confirmed", label: "Await EES handoff"},
     {phase: "deposit:rsq_htlc_waiting", label: "Wait for R-Squared HTLC mirror"},
     {phase: "deposit:rsq_htlc_ready", label: "Redeem on R-Squared"},
-    {phase: "deposit:rsq_redeem_pending", label: "Confirming"},
+    {phase: "deposit:rsq_redeem_pending", label: "Confirm R-Squared redemption"},
     {phase: "deposit:complete", label: "Complete"}
 ];
 
 const WITHDRAW_STEPS: {phase: job.BridgePhase; label: string}[] = [
     {phase: "created", label: "Generate secret"},
     {phase: "withdraw:secret_saved", label: "Lock RQETH in HTLC"},
-    {phase: "withdraw:rsq_htlc_pending", label: "Notify EES"},
-    {phase: "withdraw:rsq_htlc_confirmed", label: "Wait for EES to mirror to Ethereum"},
+    {phase: "withdraw:rsq_htlc_pending", label: "Confirm RQETH HTLC on-chain"},
+    {phase: "withdraw:rsq_htlc_confirmed", label: "Notify EES"},
     {phase: "withdraw:ees_submitted", label: "Wait for EES to mirror to Ethereum"},
-    {phase: "withdraw:eth_htlc_waiting", label: "Redeem on Ethereum"},
+    {phase: "withdraw:eth_htlc_waiting", label: "Await ETH HTLC from EES"},
     {phase: "withdraw:eth_htlc_ready", label: "Redeem on Ethereum"},
-    {phase: "withdraw:eth_withdraw_pending", label: "Confirming"},
+    {phase: "withdraw:eth_withdraw_pending", label: "Confirm ETH redemption"},
     {phase: "withdraw:complete", label: "Complete"}
 ];
 
