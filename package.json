@@ -13,6 +13,7 @@
     "@babel/runtime": "^7.29.2",
     "@r-squared/rsquared-js": "^6.0.9",
     "@r-squared/rsquared-js-ws": "^6.0.2",
+    "@sentry/react": "^10.53.1",
     "bignumber.js": "^11.1.1",
     "lightweight-charts": "^5.2.0",
     "lzma": "^2.3.2",
