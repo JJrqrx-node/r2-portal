@@ -1,6 +1,7 @@
 // Transaction building, signing, broadcasting.
 
 import {PrivateKey, TransactionBuilder} from "@r-squared/rsquared-js";
+import {fromHex} from "./bridge/secret";
 import {getAccount} from "./chain";
 
 export interface LimitOrderParams {
@@ -68,6 +69,104 @@ export function toChainUnits(amount: string, precision: number): string {
     const frac = (fracRaw + "0".repeat(precision)).slice(0, precision);
     const combined = `${intPart}${frac}`.replace(/^0+(?=\d)/, "");
     return combined || "0";
+}
+
+// --- HTLC ---------------------------------------------------------------
+//
+// The R-Squared chain has native HTLC ops (49 = htlc_create, 50 = htlc_redeem,
+// 52 = htlc_extend). We use them on the RQETH side of the bridge.
+//
+// preimage_hash is a static_variant<bytes(20), bytes(20), bytes(32)>:
+//   index 0 = RIPEMD-160
+//   index 1 = HASH-160 (RIPEMD160(SHA256()))
+//   index 2 = SHA-256
+// We always use index 2 (SHA-256) to match the Ethereum HTLC contract.
+
+export interface HtlcCreateParams {
+    fromAccountId: string;              // "1.2.x" — paying & locking account
+    toAccountId: string;                // "1.2.x" — the redeemer (usually EES 1.2.108 for withdraw)
+    amount: {asset_id: string; amount: string}; // chain units (RQETH precision 8)
+    hashlockHex: string;                // 32-byte hex (no 0x), same as Ethereum side
+    preimageSize: number;               // bytes in the eventual preimage (32 for our flow)
+    claimPeriodSeconds: number;         // how long the HTLC is claimable
+    feeAssetId: string;
+    activeWif: string;
+}
+
+export interface HtlcCreateResult {
+    txId: string | null;
+    htlcId: string | null;              // "1.16.x" — chain object id
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function createHtlc(p: HtlcCreateParams): Promise<HtlcCreateResult> {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const tr: any = new TransactionBuilder();
+    const hashlockBytes = fromHex(p.hashlockHex);
+    tr.add_type_operation("htlc_create", {
+        fee: {amount: 0, asset_id: p.feeAssetId},
+        from: p.fromAccountId,
+        to: p.toAccountId,
+        amount: p.amount,
+        // static_variant: [2 = SHA-256, hex string of 32 bytes]
+        preimage_hash: [2, p.hashlockHex],
+        preimage_size: p.preimageSize,
+        claim_period_seconds: p.claimPeriodSeconds,
+        extensions: []
+    });
+    // Touch hashlockBytes to silence unused-var warnings; runtime uses hex.
+    void hashlockBytes.length;
+    await tr.set_required_fees();
+    await tr.update_head_block();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const priv: any = PrivateKey.fromWif(p.activeWif);
+    tr.add_signer(priv, priv.toPublicKey().toPublicKeyString());
+    const result = await tr.broadcast();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const txId = Array.isArray(result) ? (result[0] as any)?.id : (result as any)?.id;
+    // The new htlc id is in the operation_results: [[1, "1.16.x"]]
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let htlcId: string | null = null;
+    const opResults =
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (Array.isArray(result) ? (result[0] as any)?.operation_results : (result as any)?.operation_results) ?? null;
+    if (Array.isArray(opResults) && opResults.length > 0) {
+        const first = opResults[0];
+        if (Array.isArray(first) && typeof first[1] === "string") {
+            htlcId = first[1];
+        }
+    }
+    return {txId: txId || null, htlcId};
+}
+
+export interface HtlcRedeemParams {
+    htlcId: string;             // "1.16.x"
+    redeemerAccountId: string;  // "1.2.x"
+    preimageHex: string;        // 32-byte hex (no 0x)
+    feeAssetId: string;
+    activeWif: string;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function redeemHtlc(p: HtlcRedeemParams): Promise<any> {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const tr: any = new TransactionBuilder();
+    // `preimage: bytes()` is variable-length raw bytes; the SDK accepts the
+    // raw hex string for bytes fields.
+    tr.add_type_operation("htlc_redeem", {
+        fee: {amount: 0, asset_id: p.feeAssetId},
+        htlc_id: p.htlcId,
+        redeemer: p.redeemerAccountId,
+        preimage: p.preimageHex,
+        extensions: []
+    });
+    await tr.set_required_fees();
+    await tr.update_head_block();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const priv: any = PrivateKey.fromWif(p.activeWif);
+    tr.add_signer(priv, priv.toPublicKey().toPublicKeyString());
+    await tr.broadcast();
+    return tr;
 }
 
 export function fromChainUnits(amount: string, precision: number): string {

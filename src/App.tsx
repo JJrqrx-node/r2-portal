@@ -16,6 +16,7 @@ import {OpenOrdersPanel} from "./components/OpenOrdersPanel";
 import {TradeForm, type TradeFormPrefill} from "./components/TradeForm";
 import {SettingsPanel} from "./components/SettingsPanel";
 import {WalletPanel} from "./components/WalletPanel";
+import {BridgePanel} from "./components/BridgePanel";
 import {TermsModal} from "./components/TermsModal";
 import {WelcomePanel} from "./components/WelcomePanel";
 import {useEthPrice} from "./hooks/useEthPrice";
@@ -31,7 +32,29 @@ export default function App() {
 
     const [showSettings, setShowSettings] = useState(false);
     const [showTerms, setShowTerms] = useState(false);
-    const [activeTab, setActiveTab] = useState<"wallet" | "trade">("wallet");
+    // Hidden bridge tab: enabled by ?bridge=1 in the URL (or localStorage
+    // "r2:bridge:enabled"="1"). Stored in localStorage once the flag is seen
+    // so users don't have to keep the query param.
+    const bridgeEnabled = (() => {
+        try {
+            if (typeof window === "undefined") return false;
+            const params = new URLSearchParams(window.location.search);
+            if (params.get("bridge") === "1") {
+                localStorage.setItem("r2:bridge:enabled", "1");
+                return true;
+            }
+            if (params.get("bridge") === "0") {
+                localStorage.removeItem("r2:bridge:enabled");
+                return false;
+            }
+            return localStorage.getItem("r2:bridge:enabled") === "1";
+        } catch {
+            return false;
+        }
+    })();
+    const [activeTab, setActiveTab] = useState<"wallet" | "trade" | "bridge">(
+        "wallet"
+    );
     const [tradePrefill, setTradePrefill] = useState<TradeFormPrefill | null>(null);
 
     const locked = !session;
@@ -76,6 +99,21 @@ export default function App() {
                         >
                             Trade
                         </button>
+                        {bridgeEnabled && (
+                            <button
+                                onClick={() => setActiveTab("bridge")}
+                                className={
+                                    activeTab === "bridge"
+                                        ? "text-text-primary border-b-2 border-accent-primary pb-3 -mb-3 px-2"
+                                        : "text-text-muted hover:text-text-primary px-2"
+                                }
+                            >
+                                Bridge
+                                <span className="ml-1 text-[9px] uppercase tracking-wider text-accent-primary">
+                                    alpha
+                                </span>
+                            </button>
+                        )}
                         <button
                             onClick={() => setShowSettings(true)}
                             className="text-text-muted hover:text-text-primary px-2"
@@ -102,6 +140,13 @@ export default function App() {
                             ethUsd={ethUsd}
                             locked={locked}
                         />
+                    </div>
+                </main>
+            ) : activeTab === "bridge" ? (
+                <main className="flex-1 px-6 py-6">
+                    <div className="max-w-6xl mx-auto flex flex-col gap-4">
+                        <LoginPanel />
+                        <BridgePanel />
                     </div>
                 </main>
             ) : (
