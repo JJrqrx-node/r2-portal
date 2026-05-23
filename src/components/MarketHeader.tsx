@@ -19,7 +19,7 @@ export function MarketHeader({snapshot, ethUsd}: Props) {
         );
     }
 
-    const {ticker, base, quote} = snapshot;
+    const {ticker, base} = snapshot;
 
     // Price returned is RQRX per RQETH (base/quote). Invert for "1 RQRX in RQETH".
     const rqrxPerRqeth = new BigNumber(ticker.latest);
@@ -27,7 +27,6 @@ export function MarketHeader({snapshot, ethUsd}: Props) {
         ? new BigNumber(1).div(rqrxPerRqeth)
         : new BigNumber(0);
     const rqrxUsd = ethUsd !== null ? rqethPerRqrx.times(ethUsd) : null;
-    const rqethUsd = ethUsd !== null ? new BigNumber(ethUsd) : null;
 
     const change = new BigNumber(ticker.percent_change);
     const changeColor = change.gte(0) ? "text-accent-bid" : "text-accent-ask";
@@ -41,47 +40,24 @@ export function MarketHeader({snapshot, ethUsd}: Props) {
     return (
         <div className="border-b border-bg-border bg-bg-panel">
             <div className="px-6 py-4 flex flex-wrap items-end gap-x-10 gap-y-3">
-                <div>
-                    <div className="text-text-muted text-xs uppercase tracking-wider mb-1">
-                        Pair
-                    </div>
-                    <div className="text-2xl font-semibold text-text-primary">
-                        {base.symbol}
-                        <span className="text-text-muted mx-1.5">/</span>
-                        {quote.symbol}
-                    </div>
-                </div>
-
                 <Stat label={`${base.symbol} price`}>
-                    <div className="font-mono text-text-primary text-xl">
+                    <div className="font-mono text-text-primary text-2xl">
                         {fmtUSD(rqrxUsd)}
-                    </div>
-                    <div className="text-text-muted text-[10px] font-mono">
-                        {rqethPerRqrx.toFixed(8)} {quote.symbol}
-                    </div>
-                </Stat>
-
-                <Stat label={`${quote.symbol} price`}>
-                    <div className="font-mono text-text-primary text-xl">
-                        {fmtUSD(rqethUsd)}
-                    </div>
-                    <div className="text-text-muted text-[10px] font-mono">
-                        {fmtAmount(rqrxPerRqeth.toFixed(2), 2)} {base.symbol}
-                    </div>
-                </Stat>
-
-                <Stat label="24h change">
-                    <div className={`font-mono text-xl ${changeColor}`}>
-                        {fmtPercent(ticker.percent_change)}
                     </div>
                 </Stat>
 
                 <Stat label="24h volume">
-                    <div className="font-mono text-text-primary text-xl">
+                    <div className="font-mono text-text-primary text-2xl">
                         {fmtUSD(quoteVolUsd)}
                     </div>
                     <div className="text-text-muted text-[10px] font-mono">
                         {fmtAmount(ticker.base_volume, 2)} {base.symbol}
+                    </div>
+                </Stat>
+
+                <Stat label="24h change">
+                    <div className={`font-mono text-2xl ${changeColor}`}>
+                        {fmtPercent(ticker.percent_change)}
                     </div>
                 </Stat>
             </div>
