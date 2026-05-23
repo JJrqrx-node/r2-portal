@@ -1066,6 +1066,26 @@ async function runWithdrawStep1(
 
     const total = (BigInt(rqethAmount) + BigInt(feeChain)).toString();
 
+    // ORDER MATTERS: official portal calls POST /withdraw FIRST, gets the
+    // sessionId, THEN creates the R-Squared HTLC. EES uses the /withdraw
+    // call to register a pending session keyed on (account, amount, ethAddr)
+    // and only then starts watching the R-Squared chain for a matching
+    // HTLC. If the HTLC lands before the session exists, EES has nothing to
+    // attach it to and silently ignores it — which is exactly what we saw
+    // with HTLC 1.16.612 (created, on-chain, never mirrored).
+    const sessionId = await ees.submitWithdraw({
+        rsquaredAccount: j.rsquaredAccount,
+        amountToPayInRQETH: rqethAmount,
+        addressOfUserInEthereum: ethAddress,
+        withdrawalFeeAmount: feeChain,
+        withdrawalFeeCurrency: "RQETH"
+    });
+    await job.updateJob(j.id, {
+        phase: "withdraw:ees_submitted",
+        eesSessionId: sessionId
+    });
+
+    // Now create the on-chain HTLC. EES is already listening for it.
     const created = await createHtlc({
         fromAccountId,
         toAccountId: settings.rsquared_ees_account,
@@ -1079,25 +1099,9 @@ async function runWithdrawStep1(
     });
 
     await job.updateJob(j.id, {
-        phase: "withdraw:rsq_htlc_pending",
+        phase: "withdraw:rsq_htlc_confirmed",
         rsqHtlcId: created.htlcId ?? undefined,
         rsqRedeemTxId: created.txId ?? undefined
-    });
-
-    // Tell EES so it picks up the HTLC and creates the matching ETH HTLC.
-    // EES returns a sessionId which is required for status polling. If the
-    // POST succeeds but no sessionId comes back, submitWithdraw throws —
-    // we surface that as an error rather than silently advancing.
-    const sessionId = await ees.submitWithdraw({
-        rsquaredAccount: j.rsquaredAccount,
-        amountToPayInRQETH: rqethAmount,
-        addressOfUserInEthereum: ethAddress,
-        withdrawalFeeAmount: feeChain,
-        withdrawalFeeCurrency: "RQETH"
-    });
-    await job.updateJob(j.id, {
-        phase: "withdraw:rsq_htlc_confirmed",
-        eesSessionId: sessionId
     });
 }
 
