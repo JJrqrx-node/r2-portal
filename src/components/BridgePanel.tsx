@@ -47,6 +47,7 @@ import {
     getChainId,
     listProviders,
     onProvidersChange,
+    refreshProviders,
     requestAccounts
 } from "../lib/bridge/walletConnect";
 import {redeemHtlc, toChainUnits, fromChainUnits, createWithdrawTransferAndHtlc} from "../lib/tx";
@@ -585,10 +586,27 @@ export function BridgePanel() {
                     ) : (
                         <div className="grid gap-1">
                             {providers.length === 0 && (
-                                <div className="text-xs text-text-muted bg-bg-base border border-bg-border rounded px-3 py-2">
-                                    No Ethereum wallets detected. Install
-                                    MetaMask, Rabby, Brave Wallet, or another
-                                    EIP-6963 wallet.
+                                <div className="text-xs text-text-muted bg-bg-base border border-bg-border rounded px-3 py-2 leading-relaxed">
+                                    <div>
+                                        No Ethereum wallets detected. Install
+                                        MetaMask, Rabby, Brave Wallet, Coinbase
+                                        Wallet, or another EIP-6963 wallet.
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            refreshProviders();
+                                            setProviders(listProviders());
+                                        }}
+                                        className="mt-2 text-accent-primary hover:underline"
+                                    >
+                                        Already installed? Click to retry detection
+                                    </button>
+                                    <div className="mt-2 text-text-muted">
+                                        On Firefox, MetaMask sometimes injects
+                                        late. If retry doesn't work, unlock
+                                        MetaMask in the toolbar and reload.
+                                    </div>
                                 </div>
                             )}
                             {providers.map((p) => (
