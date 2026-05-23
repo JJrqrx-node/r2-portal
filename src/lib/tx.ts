@@ -139,6 +139,82 @@ export async function createHtlc(p: HtlcCreateParams): Promise<HtlcCreateResult>
     return {txId: txId || null, htlcId};
 }
 
+// Build the EXACT same atomic withdraw transaction as the official RQRX portal:
+//   op[0] = transfer(user -> EES, withdrawal fee, RQETH chain units)
+//   op[1] = htlc_create(user -> EES, withdraw amount only, hashlock, timelock)
+// Both ops in ONE TransactionBuilder so they're atomic on-chain. EES watches
+// for this pair keyed by hashlock; if either is missing or the amounts don't
+// match the session it registered via POST /withdraw, EES silently rejects.
+export interface WithdrawTransferAndHtlcParams {
+    fromAccountId: string;
+    eesAccountId: string;                       // "1.2.108"
+    feeAmountChain: string;                     // RQETH fee in chain units (e.g. "1500000" for 0.015)
+    withdrawAmountChain: string;                // RQETH withdraw amount in chain units (NO fee added)
+    rqethAssetId: string;                       // "1.3.1"
+    hashlockHex: string;                        // 32-byte hex, no 0x
+    preimageSize: number;                       // 32
+    claimPeriodSeconds: number;                 // settings.withdraw_timelock * 60
+    activeWif: string;
+}
+
+export interface WithdrawTransferAndHtlcResult {
+    txId: string | null;
+    htlcId: string | null;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function createWithdrawTransferAndHtlc(
+    p: WithdrawTransferAndHtlcParams
+): Promise<WithdrawTransferAndHtlcResult> {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const tr: any = new TransactionBuilder();
+
+    // Op 0: transfer fee. Fees are paid in RQETH for an RQETH withdraw
+    // (withdrawalFeeCurrency = "RQETH" matches what we send to EES).
+    tr.add_type_operation("transfer", {
+        fee: {amount: 0, asset_id: p.rqethAssetId},
+        from: p.fromAccountId,
+        to: p.eesAccountId,
+        amount: {amount: p.feeAmountChain, asset_id: p.rqethAssetId},
+        extensions: []
+    });
+
+    // Op 1: HTLC for the withdraw amount only (NOT amount + fee).
+    tr.add_type_operation("htlc_create", {
+        fee: {amount: 0, asset_id: p.rqethAssetId},
+        from: p.fromAccountId,
+        to: p.eesAccountId,
+        amount: {amount: p.withdrawAmountChain, asset_id: p.rqethAssetId},
+        preimage_hash: [2, p.hashlockHex],
+        preimage_size: p.preimageSize,
+        claim_period_seconds: p.claimPeriodSeconds,
+        extensions: []
+    });
+
+    await tr.set_required_fees();
+    await tr.update_head_block();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const priv: any = PrivateKey.fromWif(p.activeWif);
+    tr.add_signer(priv, priv.toPublicKey().toPublicKeyString());
+    const result = await tr.broadcast();
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const txId = Array.isArray(result) ? (result[0] as any)?.id : (result as any)?.id;
+    // operation_results is an array, one entry per op. The HTLC is op index 1,
+    // and its result shape is [1, "1.16.x"]. Op 0 (transfer) returns void/null.
+    let htlcId: string | null = null;
+    const opResults =
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (Array.isArray(result) ? (result[0] as any)?.operation_results : (result as any)?.operation_results) ?? null;
+    if (Array.isArray(opResults) && opResults.length >= 2) {
+        const htlcOp = opResults[1];
+        if (Array.isArray(htlcOp) && typeof htlcOp[1] === "string") {
+            htlcId = htlcOp[1];
+        }
+    }
+    return {txId: txId || null, htlcId};
+}
+
 export interface HtlcRedeemParams {
     htlcId: string;             // "1.16.x"
     redeemerAccountId: string;  // "1.2.x"

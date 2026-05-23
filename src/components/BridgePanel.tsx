@@ -49,7 +49,7 @@ import {
     onProvidersChange,
     requestAccounts
 } from "../lib/bridge/walletConnect";
-import {createHtlc, redeemHtlc, toChainUnits, fromChainUnits} from "../lib/tx";
+import {redeemHtlc, toChainUnits, fromChainUnits, createWithdrawTransferAndHtlc} from "../lib/tx";
 import {findHtlcByHashlock} from "../lib/chain";
 
 // --- constants -------------------------------------------------------------
@@ -1055,44 +1055,48 @@ async function runWithdrawStep1(
 
     // UNITS: EES /withdraw body uses TYPED decimal values (e.g. "0.01"),
     // NOT chain-unit integers. EES internally multiplies by 10^precision
-    // (= 10^8 for RQETH) when comparing the on-chain HTLC amount to the
-    // session's expected total. We send typed strings to mirror the
-    // official portal exactly.
+    // (= 10^8 for RQETH) when comparing the on-chain operations to the
+    // session's expected values.
     //
     // FEE: rqeth_withdrawal_fee is a FLAT amount in RQETH (= 0.015), NOT a
-    // percentage. The user pays the same fee whether they withdraw 0.01 or
-    // 10 RQETH. This makes small withdraws uneconomical (< ~0.02 RQETH the
-    // fee exceeds the proceeds) — caller is expected to gate that in the
-    // form. The official portal pulls the value straight from /settings.
-    const amountTyped = j.amountEth; // "0.01" — ETH and RQETH share unit shape (precision 8 for RQETH, 18 for ETH wei). The portal treats RQETH as a 1:1 IOU for ETH.
+    // percentage. The fee is paid as a SEPARATE transfer op INSIDE the same
+    // signed transaction as the HTLC — NOT folded into the HTLC amount. This
+    // is exactly how the official RQRX portal builds the withdraw tx (see
+    // its `withdraw()` use case: one TransactionBuilder, two add_type_ops:
+    // [0] transfer fee -> EES, [1] htlc_create amount -> EES).
+    //
+    // For a 0.01 RQETH withdraw with 0.015 RQETH flat fee, the on-chain
+    // footprint is:
+    //   - Transfer:  user -> EES   0.01500000 RQETH (1,500,000 chain units)
+    //   - HTLC:      user -> EES   0.01000000 RQETH (1,000,000 chain units)
+    //                hashlock + claim_period_seconds = 60 * withdraw_timelock
+    //
+    // Caller is expected to gate amount >= fee + buffer in the form; under
+    // ~0.02 RQETH the fee exceeds proceeds and the withdraw is uneconomical.
+    const amountTyped = j.amountEth; // "0.01" typed decimal (RQETH precision 8)
     const feeTyped = settings.rqeth_withdrawal_fee.toString(); // "0.015"
 
-    // Compute the on-chain HTLC amount in chain units = (amount + fee) * 10^8.
-    // We do this with BigInt by parsing the typed strings to chain units.
     const RQETH_PRECISION = 8n;
     const SCALE = 10n ** RQETH_PRECISION;
     function typedToChain(t: string): bigint {
-        // Parse a decimal string like "0.01" into chain units (BigInt).
         const [whole, frac = ""] = t.split(".");
         const fracPadded = (frac + "00000000").slice(0, 8);
         return BigInt(whole) * SCALE + BigInt(fracPadded);
     }
-    const amountChain = typedToChain(amountTyped);
-    const feeChain = typedToChain(feeTyped);
-    const totalChain = (amountChain + feeChain).toString();
+    const amountChain = typedToChain(amountTyped).toString();
+    const feeChain = typedToChain(feeTyped).toString();
 
     // ORDER MATTERS: official portal calls POST /withdraw FIRST, gets the
-    // sessionId, THEN creates the R-Squared HTLC. EES uses the /withdraw
-    // call to register a pending session keyed on (account, amount, ethAddr)
-    // and only then starts watching the R-Squared chain for a matching
-    // HTLC. If the HTLC lands before the session exists, EES has nothing to
-    // attach it to and silently ignores it — which is exactly what we saw
-    // with HTLC 1.16.612.
+    // sessionId, THEN broadcasts the on-chain transfer+htlc tx. EES uses
+    // /withdraw to register a pending session keyed on (account, amount,
+    // ethAddr) and only then starts watching the R-Squared chain. If the
+    // HTLC lands before the session exists, EES has nothing to attach it to
+    // and silently ignores it — which is what we saw with HTLC 1.16.612.
     const sessionId = await ees.submitWithdraw({
         rsquaredAccount: j.rsquaredAccount,
         amountToPayInRQETH: amountTyped, // typed decimal, not chain units
         addressOfUserInEthereum: ethAddress,
-        withdrawalFeeAmount: feeTyped,    // typed decimal, FLAT fee
+        withdrawalFeeAmount: feeTyped,    // typed decimal, FLAT fee in RQETH
         withdrawalFeeCurrency: "RQETH"
     });
     await job.updateJob(j.id, {
@@ -1100,18 +1104,17 @@ async function runWithdrawStep1(
         eesSessionId: sessionId
     });
 
-    // Now create the on-chain HTLC. EES is already listening for it.
-    // The HTLC amount must equal (amountToPayInRQETH + withdrawalFeeAmount)
-    // converted to chain units, or EES will silently reject the mirror.
-    const created = await createHtlc({
+    // Atomic on-chain step: transfer fee + create HTLC in ONE signed tx,
+    // mirroring the official portal's withdraw() use case exactly.
+    const created = await createWithdrawTransferAndHtlc({
         fromAccountId,
-        toAccountId: settings.rsquared_ees_account,
-        amount: {asset_id: RQETH_ASSET_ID, amount: totalChain},
+        eesAccountId: settings.rsquared_ees_account,
+        feeAmountChain: feeChain,           // 0.015 RQETH in chain units
+        withdrawAmountChain: amountChain,   // 0.01 RQETH in chain units (NO fee added)
+        rqethAssetId: RQETH_ASSET_ID,
         hashlockHex: secret.hashlockHex,
         preimageSize: 32,
-        // withdraw_timelock is in MINUTES per EES — R-Squared HTLC claim_period_seconds needs seconds.
         claimPeriodSeconds: settings.withdraw_timelock * 60,
-        feeAssetId: RQETH_ASSET_ID,
         activeWif
     });
 
