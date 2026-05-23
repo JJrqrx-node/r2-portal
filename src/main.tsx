@@ -51,7 +51,13 @@ if (dsn) {
             "NetworkError when attempting to fetch resource",
             // Browser extension noise
             /chrome-extension:\/\//,
-            /moz-extension:\/\//
+            /moz-extension:\/\//,
+            // EvalError from CSP — polyfills (regenerator-runtime, function-bind
+            // shim) use `new Function()` on first load. We've now allowed
+            // 'unsafe-eval' in CSP so these stop firing, but legacy clients on
+            // old service-workers cached without the update would still emit.
+            /Refused to evaluate a string as JavaScript/i,
+            "unsafe-eval"
         ],
         denyUrls: [
             // Browser extensions
