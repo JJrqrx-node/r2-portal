@@ -59,6 +59,16 @@ const RQETH_PRECISION = 8;
 const ETH_PRECISION = 18;
 const POLL_INTERVAL_MS = 12_000; // ~ETH block time
 
+// EES charges a FLAT 0.006 ETH service fee on every deposit, deducted from
+// what it locks on R-Squared. The fee is NOT exposed in /settings — it was
+// reverse-engineered by observing 18 consecutive EES->user mirror HTLCs on
+// the R-Squared chain, all of which deduct exactly 0.006 from the deposited
+// ETH amount. To make the user receive the amount they typed, we GROSS UP
+// the on-chain msg.value by this fee. The on-chain deposit contract also
+// keeps a tiny 0.0001 ETH gas-fee via its getFee() — we ignore that since
+// the contract accepts the full msg.value and EES nets accordingly.
+const DEPOSIT_FEE_ETH = "0.006";
+
 // --- helpers ---------------------------------------------------------------
 
 function parseEthToWei(ethStr: string): bigint {
@@ -245,6 +255,18 @@ export function BridgePanel() {
             setFormError((e as Error).message);
             return;
         }
+        // Gross up the deposit msg.value by the EES service fee so the user
+        // receives exactly the amount they typed on R-Squared. The min check
+        // applies to the TYPED amount — keeps the UI floor predictable.
+        let depositGrossWei = amountWei;
+        if (direction === "deposit") {
+            try {
+                depositGrossWei = amountWei + parseEthToWei(DEPOSIT_FEE_ETH);
+            } catch (e) {
+                setFormError((e as Error).message);
+                return;
+            }
+        }
         if (direction === "deposit" && amountWei < minDeposit) {
             setFormError(
                 `Minimum deposit is ${formatWeiToEth(minDeposit, 5)} ETH`
@@ -306,7 +328,7 @@ export function BridgePanel() {
                     settings,
                     picked.provider,
                     ethAddress,
-                    amountWei
+                    depositGrossWei
                 );
             } else {
                 await runWithdrawStep1(
@@ -463,8 +485,57 @@ export function BridgePanel() {
                             ? `min ${formatWeiToEth(BigInt(settings.minimum_deposit), 5)}`
                             : `min ${formatWeiToEth(BigInt(settings.minimum_withdraw), 5)}`
                     }
-                    className="w-full bg-bg-base border border-bg-border rounded px-3 py-2 text-sm font-mono mb-3"
+                    className="w-full bg-bg-base border border-bg-border rounded px-3 py-2 text-sm font-mono mb-2"
                 />
+
+                {/* Fee preview */}
+                {amount && parseFloat(amount) > 0 && (
+                    <div className="text-xs bg-bg-base border border-bg-border rounded px-3 py-2 mb-3 space-y-1">
+                        {direction === "deposit" ? (
+                            <>
+                                <div className="flex justify-between">
+                                    <span className="text-text-muted">You send</span>
+                                    <span className="font-mono">
+                                        {(parseFloat(amount) + parseFloat(DEPOSIT_FEE_ETH)).toFixed(6)} ETH
+                                    </span>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span className="text-text-muted">Network fee</span>
+                                    <span className="font-mono text-text-muted">
+                                        {DEPOSIT_FEE_ETH} ETH
+                                    </span>
+                                </div>
+                                <div className="flex justify-between border-t border-bg-border pt-1">
+                                    <span className="text-text-primary">You receive</span>
+                                    <span className="font-mono text-accent-primary">
+                                        {parseFloat(amount).toFixed(6)} RQETH
+                                    </span>
+                                </div>
+                            </>
+                        ) : (
+                            <>
+                                <div className="flex justify-between">
+                                    <span className="text-text-muted">You send</span>
+                                    <span className="font-mono">
+                                        {parseFloat(amount).toFixed(6)} RQETH
+                                    </span>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span className="text-text-muted">Network fee</span>
+                                    <span className="font-mono text-text-muted">
+                                        {settings.rqeth_withdrawal_fee.toFixed(6)} RQETH
+                                    </span>
+                                </div>
+                                <div className="flex justify-between border-t border-bg-border pt-1">
+                                    <span className="text-text-primary">You receive</span>
+                                    <span className="font-mono text-accent-primary">
+                                        {parseFloat(amount).toFixed(6)} ETH
+                                    </span>
+                                </div>
+                            </>
+                        )}
+                    </div>
+                )}
 
                 {/* Wallet picker */}
                 <div className="mb-3">
