@@ -138,9 +138,15 @@ export interface FaucetResult {
 // Call the Eternal Capitol registrar endpoint. Server-side it signs the
 // `account_create` op with our registrar WIF and broadcasts. Browser never
 // sees the WIF, the new account's WIF, or any signing material.
+//
+// turnstileToken: Cloudflare Turnstile challenge token. May be empty when
+// the widget is not yet configured (no VITE_TURNSTILE_SITE_KEY); the server
+// only enforces verification when TURNSTILE_SECRET is also set, so both
+// sides ship in lockstep.
 export async function callRegistrar(
     accountName: string,
-    keys: DerivedKeys
+    keys: DerivedKeys,
+    turnstileToken: string = ""
 ): Promise<FaucetResult> {
     let res: Response;
     try {
@@ -151,7 +157,8 @@ export async function callRegistrar(
                 name: accountName,
                 owner_key: keys.owner.pub,
                 active_key: keys.active.pub,
-                memo_key: keys.memo.pub
+                memo_key: keys.memo.pub,
+                turnstile_token: turnstileToken
             })
         });
     } catch (e) {

@@ -17,6 +17,7 @@ import {TradeForm, type TradeFormPrefill} from "./components/TradeForm";
 import {SettingsPanel} from "./components/SettingsPanel";
 import {WalletPanel} from "./components/WalletPanel";
 import {TermsModal} from "./components/TermsModal";
+import {WelcomePanel} from "./components/WelcomePanel";
 import {useEthPrice} from "./hooks/useEthPrice";
 import {useMarket} from "./hooks/useMarket";
 import {useWallet} from "./hooks/useWallet";
@@ -93,6 +94,7 @@ export default function App() {
             {activeTab === "wallet" ? (
                 <main className="flex-1 px-6 py-6">
                     <div className="max-w-6xl mx-auto flex flex-col gap-4">
+                        <WelcomePanel onOpenTerms={() => setShowTerms(true)} />
                         <LoginPanel />
                         <WalletPanel
                             accountData={accountData}
@@ -103,7 +105,9 @@ export default function App() {
                     </div>
                 </main>
             ) : (
-                <main className="flex-1 px-6 py-6 grid gap-4 grid-cols-1 xl:grid-cols-[300px_1fr_360px]">
+                <main className="flex-1 px-6 py-6 flex flex-col gap-4">
+                    <WelcomePanel onOpenTerms={() => setShowTerms(true)} />
+                    <div className="grid gap-4 grid-cols-1 xl:grid-cols-[300px_1fr_360px]">
                     <div className="flex flex-col gap-4 order-2 xl:order-1">
                         <LoginPanel />
                         <BalancesPanel
@@ -145,6 +149,7 @@ export default function App() {
                             }}
                         />
                         <TradesPanel snapshot={snapshot} ethUsd={ethUsd} />
+                    </div>
                     </div>
                 </main>
             )}

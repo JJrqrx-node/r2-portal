@@ -22,6 +22,7 @@ import {
 } from "../lib/signup";
 import {unlockWithBrainKey} from "../lib/wallet";
 import {TermsModal, hasAcceptedTerms} from "./TermsModal";
+import {Turnstile, TURNSTILE_CONFIGURED} from "./Turnstile";
 
 type Step = "form" | "creating" | "reveal";
 
@@ -59,6 +60,10 @@ export function SignupPanel({onDone}: SignupPanelProps) {
     };
 
     const [termsOpen, setTermsOpen] = useState(false);
+    const [turnstileToken, setTurnstileToken] = useState<string>("");
+    // Bumping this remounts the Turnstile widget so a fresh token is issued
+    // after a failed or completed submit.
+    const [turnstileNonce, setTurnstileNonce] = useState(0);
 
     const create = async () => {
         setErr(null);
@@ -71,6 +76,10 @@ export function SignupPanel({onDone}: SignupPanelProps) {
             setTermsOpen(true);
             return;
         }
+        if (TURNSTILE_CONFIGURED && !turnstileToken) {
+            setErr("Please complete the bot-check challenge below.");
+            return;
+        }
         setBusy(true);
         setStep("creating");
         try {
@@ -79,7 +88,11 @@ export function SignupPanel({onDone}: SignupPanelProps) {
             const keys = deriveFromBrainKey(brainkey);
 
             setProgress("Registering on chain…");
-            const result = await callRegistrar(name, keys);
+            const result = await callRegistrar(name, keys, turnstileToken);
+            // Single-use challenge: clear and rotate the widget so a retry
+            // (or any subsequent submit) starts with a fresh token.
+            setTurnstileToken("");
+            setTurnstileNonce(n => n + 1);
             if (!result.ok) {
                 throw new Error(result.error || "Registrar rejected the request");
             }
@@ -293,8 +306,24 @@ export function SignupPanel({onDone}: SignupPanelProps) {
                     )}
                 </div>
 
+                {TURNSTILE_CONFIGURED && (
+                    <div className="pt-1">
+                        <Turnstile
+                            onToken={t => setTurnstileToken(t)}
+                            onError={e => setErr(e)}
+                            theme="dark"
+                            resetNonce={turnstileNonce}
+                        />
+                    </div>
+                )}
+
                 <button
-                    disabled={busy || !name || !!nameError}
+                    disabled={
+                        busy ||
+                        !name ||
+                        !!nameError ||
+                        (TURNSTILE_CONFIGURED && !turnstileToken)
+                    }
                     onClick={create}
                     className="w-full bg-accent-primary text-bg-base font-semibold py-1.5 rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed hover:bg-emerald-400"
                 >

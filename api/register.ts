@@ -40,6 +40,65 @@ const REGISTRAR_ID = process.env.REGISTRAR_ID || "1.2.2002";
 const RQRX_NODE_URL =
     process.env.RQRX_NODE_URL || "wss://node03.rsquared.digital:8090";
 const CHAIN_PREFIX = "RQRX";
+const TURNSTILE_SECRET = process.env.TURNSTILE_SECRET || "";
+const TURNSTILE_VERIFY_URL =
+    "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+
+// --- Turnstile verification ----------------------------------------------
+// Verifies a Cloudflare Turnstile token against the siteverify endpoint.
+// Only enforced when TURNSTILE_SECRET is configured in the environment; if
+// the secret is missing, we skip the check so the code path ships safely
+// before the secret is provisioned. Once the secret lands, verification is
+// mandatory and fail-closed.
+async function verifyTurnstile(
+    token: string,
+    ip: string
+): Promise<{ok: boolean; error?: string}> {
+    if (!TURNSTILE_SECRET) return {ok: true};
+    if (!token) {
+        return {ok: false, error: "missing turnstile token"};
+    }
+    try {
+        const form = new URLSearchParams();
+        form.set("secret", TURNSTILE_SECRET);
+        form.set("response", token);
+        if (ip && ip !== "anon") form.set("remoteip", ip);
+
+        const ctrl = new AbortController();
+        const to = setTimeout(() => ctrl.abort(), 8000);
+        let res: Response;
+        try {
+            res = await fetch(TURNSTILE_VERIFY_URL, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/x-www-form-urlencoded"
+                },
+                body: form.toString(),
+                signal: ctrl.signal
+            });
+        } finally {
+            clearTimeout(to);
+        }
+        if (!res.ok) {
+            return {ok: false, error: `turnstile verify HTTP ${res.status}`};
+        }
+        const data = (await res.json()) as {
+            success?: boolean;
+            "error-codes"?: string[];
+        };
+        if (data && data.success === true) return {ok: true};
+        const codes = (data && data["error-codes"]) || [];
+        return {
+            ok: false,
+            error:
+                "turnstile verification failed" +
+                (codes.length ? " (" + codes.join(", ") + ")" : "")
+        };
+    } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        return {ok: false, error: "turnstile verify error: " + msg};
+    }
+}
 
 // --- SDK lazy loader ------------------------------------------------------
 // The SDK is CJS-only with quirky dynamic requires. Loading it inside the
@@ -244,6 +303,7 @@ export default async function handler(
     const owner_key = String(body.owner_key || "").trim();
     const active_key = String(body.active_key || "").trim();
     const memo_key = String(body.memo_key || active_key).trim();
+    const turnstile_token = String(body.turnstile_token || "").trim();
 
     for (const err of [
         validateName(name),
@@ -255,6 +315,18 @@ export default async function handler(
             res.status(400).json({ok: false, error: err});
             return;
         }
+    }
+
+    // Cloudflare Turnstile bot-check. Fails closed when TURNSTILE_SECRET is
+    // set. When the secret is absent, this is a no-op so the same build
+    // works both before and after secret provisioning.
+    const tsRes = await verifyTurnstile(turnstile_token, ip);
+    if (!tsRes.ok) {
+        res.status(403).json({
+            ok: false,
+            error: tsRes.error || "bot check failed"
+        });
+        return;
     }
 
     try {
