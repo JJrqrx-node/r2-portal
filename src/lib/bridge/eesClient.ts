@@ -35,8 +35,8 @@ export interface EesSettings {
     receiver_address: string;           // 0xeD88... — EES Ethereum receiver
     minimum_deposit: string;            // wei, string
     minimum_withdraw: string;           // wei, string
-    minimum_timelock: number;           // seconds (deposit)
-    withdraw_timelock: number;          // seconds
+    minimum_timelock: number;           // MINUTES (deposit) — official portal multiplies by 60
+    withdraw_timelock: number;          // MINUTES (withdraw) — multiply by 60 for HTLC seconds
     rqrx_withdrawal_fee: number;        // 0.015 = 1.5%
     rqeth_withdrawal_fee: number;
     rqeth_asset_symbol: string;

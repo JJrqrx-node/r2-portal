@@ -264,11 +264,25 @@ export function BridgePanel() {
             const secret: SecretPair = await generateSecret();
             const jobId = job.newJobId();
             const now = Date.now();
-            const timelockUnix =
-                Math.floor(now / 1000) +
-                (direction === "deposit"
+            // EES settings expose minimum_timelock / withdraw_timelock in MINUTES (not seconds).
+            // The official R-Squared portal uses `moment().add(minimumTimeLock, "minutes").add(1, "day").startOf("day")`
+            // — i.e. EES minimum + ~1 day buffer + round up to next UTC midnight.
+            // We mirror that here so EES never rejects our HTLC for insufficient timelock,
+            // even if wallet signing + ETH inclusion adds a few minutes of latency.
+            const timelockMinutes =
+                direction === "deposit"
                     ? settings.minimum_timelock
-                    : settings.withdraw_timelock);
+                    : settings.withdraw_timelock;
+            const baseMs =
+                now + timelockMinutes * 60 * 1000 + 24 * 60 * 60 * 1000;
+            // Round UP to the next UTC midnight.
+            const baseDate = new Date(baseMs);
+            const nextMidnightUtc = Date.UTC(
+                baseDate.getUTCFullYear(),
+                baseDate.getUTCMonth(),
+                baseDate.getUTCDate() + 1
+            );
+            const timelockUnix = Math.floor(nextMidnightUtc / 1000);
 
             const publicJob: job.BridgeJobPublic = {
                 id: jobId,
@@ -1004,7 +1018,12 @@ async function runDepositStep1(
     });
 
     // Submit the ETH HTLC.
-    const fee = await eth.getFee(provider, settings.deposit_contract_address);
+    // IMPORTANT: msg.value = amountWei ONLY — do NOT add the contract's getFee()
+    // on top. The deposit contract is `payable` and locks the entire msg.value
+    // 1:1 in the HTLC. EES matches the on-chain HTLC by hashlock and expects
+    // the locked amount to be exactly what the user intends to deposit. The
+    // official R-Squared portal sends `value: t.value` (the typed amount) and
+    // does not add any fee. Adding fee here caused EES to silently drop sessions.
     const txHash = await eth.newContract({
         provider,
         from: fromEth,
@@ -1012,7 +1031,7 @@ async function runDepositStep1(
         receiver: settings.receiver_address,
         hashlockHex: secret.hashlockHex,
         timelockSeconds: BigInt(j.timelockUnix),
-        valueWei: amountWei + fee
+        valueWei: amountWei
     });
     await job.updateJob(j.id, {
         phase: "deposit:eth_htlc_pending",
@@ -1053,7 +1072,8 @@ async function runWithdrawStep1(
         amount: {asset_id: RQETH_ASSET_ID, amount: total},
         hashlockHex: secret.hashlockHex,
         preimageSize: 32,
-        claimPeriodSeconds: settings.withdraw_timelock,
+        // withdraw_timelock is in MINUTES per EES — R-Squared HTLC claim_period_seconds needs seconds.
+        claimPeriodSeconds: settings.withdraw_timelock * 60,
         feeAssetId: RQETH_ASSET_ID,
         activeWif
     });
