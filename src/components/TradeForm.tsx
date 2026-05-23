@@ -17,6 +17,7 @@ import {createLimitOrder, toChainUnits, fromChainUnits} from "../lib/tx";
 import {getSession} from "../lib/wallet";
 import {fmtUSD, fmtAmount} from "../lib/format";
 import {computeFillForSize, isBookCrossed} from "../lib/fill";
+import {formatChainError} from "../lib/chainError";
 
 export interface TradeFormPrefill {
     side: "buy" | "sell";
@@ -345,7 +346,7 @@ export function TradeForm({
             setUsdAmount("");
             onSubmitted?.();
         } catch (e) {
-            setErr(e instanceof Error ? e.message : "submit failed");
+            setErr(formatChainError(e));
         } finally {
             setBusy(false);
         }

@@ -10,6 +10,7 @@ import type {MarketSnapshot} from "../hooks/useMarket";
 import {fromChainUnits, toChainUnits, transfer} from "../lib/tx";
 import {getSession} from "../lib/wallet";
 import {fmtAmount, fmtUSD} from "../lib/format";
+import {formatChainError} from "../lib/chainError";
 
 interface Props {
     accountData: FullAccount | null;
@@ -129,8 +130,21 @@ export function WalletPanel({accountData, snapshot, ethUsd, locked}: Props) {
 
     const selectedRow = rows.find(r => r.asset.id === selectedAssetId) || null;
 
+    // Reserve a buffer for the network fee when paying fees in the same asset
+    // we're sending. Without this, "Send max" leaves zero behind and the
+    // chain rejects with "Insufficient Balance ... required 0.87 RQRX".
+    // The actual fee is ~0.87 RQRX for a transfer; we reserve 1 RQRX to be
+    // safe and only on RQRX (since that's our fee-paying asset).
+    const FEE_RESERVE_RQRX = 1; // RQRX held back when sending RQRX-max
     const onMax = () => {
-        if (selectedRow) setAmountInput(selectedRow.amount.toFixed(8));
+        if (!selectedRow) return;
+        const isRqrx = selectedRow.asset.id === "1.3.0";
+        const reserve = isRqrx ? FEE_RESERVE_RQRX : 0;
+        const max = BigNumber.max(
+            selectedRow.amount.minus(reserve),
+            0
+        );
+        setAmountInput(max.toFixed(selectedRow.asset.precision));
     };
 
     const onSend = async () => {
@@ -160,6 +174,30 @@ export function WalletPanel({accountData, snapshot, ethUsd, locked}: Props) {
             );
             return;
         }
+        // Pre-flight fee-aware check. We always pay fees in RQRX. If the
+        // user is sending RQRX, they need to leave at least ~1 RQRX behind
+        // for the fee; sending the full balance would fail with a verbose
+        // chain error. Catch it here with a clear message.
+        if (selectedRow.asset.id === "1.3.0") {
+            const remaining = selectedRow.amount.minus(amt);
+            if (remaining.lt(FEE_RESERVE_RQRX)) {
+                setSendError(
+                    `Leave at least ${FEE_RESERVE_RQRX} RQRX in your wallet to cover the network fee. Try “Max” to auto-reserve.`
+                );
+                return;
+            }
+        } else {
+            // Sending RQETH (or any non-RQRX asset): fees still paid in
+            // RQRX, so we need a non-zero RQRX balance.
+            const rqrxRow = rows.find(r => r.asset.id === "1.3.0");
+            const rqrxBal = rqrxRow ? rqrxRow.amount : new BigNumber(0);
+            if (rqrxBal.lt(FEE_RESERVE_RQRX)) {
+                setSendError(
+                    `You need at least ${FEE_RESERVE_RQRX} RQRX in your wallet to pay the network fee.`
+                );
+                return;
+            }
+        }
 
         try {
             setSending(true);
@@ -185,7 +223,7 @@ export function WalletPanel({accountData, snapshot, ethUsd, locked}: Props) {
             setAmountInput("");
             setRecipient("");
         } catch (e) {
-            setSendError(e instanceof Error ? e.message : String(e));
+            setSendError(formatChainError(e));
         } finally {
             setSending(false);
         }
