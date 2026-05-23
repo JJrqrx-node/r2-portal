@@ -121,6 +121,22 @@ The bridge tab is visible to any signed-in R-Squared account (no allowlist as of
 
 **Preimage handling.** The HTLC preimage lives only in tab memory. If the tab is closed before redemption, funds are recoverable only via the 72-hour HTLC timelock auto-refund. The portal warns the user explicitly. We do NOT persist the preimage because that would create a higher-value theft target than transient memory.
 
+## Self-hosting
+
+You can run the portal yourself — no Vercel required. The full build matrix (dev server, static `dist/`, Docker UI-only, Docker with self-host registrar), reproducible-build instructions, env vars, and troubleshooting are documented in [`BUILDING.md`](./BUILDING.md).
+
+Quick start:
+
+```bash
+# UI-only (wallet sign-in, trading, bridge — no new-account creation)
+docker compose up --build
+
+# Full stack with self-hosted registrar (requires REGISTRAR_* env vars)
+docker compose --profile registrar up --build
+```
+
+Open `http://localhost:8080`.
+
 ## Deployment
 
 `main` is the deployed branch. CI runs on every push and PR. Production deploys are made via Vercel:
@@ -129,7 +145,7 @@ The bridge tab is visible to any signed-in R-Squared account (no allowlist as of
 npx vercel deploy --prod --scope=eternalcapitol-8854s-projects
 ```
 
-Custom domain alias to `r2dex.io` is configured in the Vercel dashboard.
+Custom domain alias to `r2dex.io` is configured in the Vercel dashboard. Self-hosters do not need Vercel — see [`BUILDING.md`](./BUILDING.md).
 
 ## Contributing
 

@@ -1,0 +1,68 @@
+# R2DEX self-host with Docker Compose.
+#
+# Default (UI-only):
+#   docker compose up
+#
+# Full portal with your own funded registrar account:
+#   1. Copy .env.example to .env and fill REGISTRAR_* + (optional) TURNSTILE_SECRET
+#   2. docker compose --profile registrar up
+#
+# The portal will be available at http://localhost:8080
+#
+# IMPORTANT: A real R-Squared registrar account requires a funded RQRX
+# balance. Each new wallet registration deducts ~1.93 RQRX net (after 80%
+# lifetime cashback). Do NOT reuse the upstream `jj-r2` registrar — generate
+# your own.
+
+services:
+    r2dex:
+        build:
+            context: .
+            dockerfile: Dockerfile
+        image: r2dex:local
+        container_name: r2dex
+        restart: unless-stopped
+        ports:
+            - "${PORT:-8080}:8080"
+        environment:
+            PORT: 8080
+            HOST: 0.0.0.0
+            # UI-only by default. Override with the `registrar` profile below.
+            ENABLE_REGISTRAR: "0"
+        healthcheck:
+            test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+            interval: 30s
+            timeout: 5s
+            retries: 3
+            start_period: 10s
+
+    r2dex-full:
+        build:
+            context: .
+            dockerfile: Dockerfile
+        image: r2dex:local
+        container_name: r2dex-full
+        restart: unless-stopped
+        profiles: ["registrar"]
+        ports:
+            - "${PORT:-8080}:8080"
+        environment:
+            PORT: 8080
+            HOST: 0.0.0.0
+            ENABLE_REGISTRAR: "1"
+            # Required when ENABLE_REGISTRAR=1. Set in your .env file.
+            REGISTRAR_ACTIVE_WIF: ${REGISTRAR_ACTIVE_WIF:?REGISTRAR_ACTIVE_WIF is required for the registrar profile}
+            REGISTRAR_ID: ${REGISTRAR_ID:?REGISTRAR_ID is required for the registrar profile}
+            REGISTRAR_NAME: ${REGISTRAR_NAME:?REGISTRAR_NAME is required for the registrar profile}
+            # Optional: Turnstile bot-check for the registrar API.
+            TURNSTILE_SECRET: ${TURNSTILE_SECRET:-}
+            # Optional: override default R-Squared WSS endpoint.
+            RQRX_NODE_URL: ${RQRX_NODE_URL:-wss://node03.rsquared.digital:8090}
+            # Optional: probe endpoint debug token.
+            PROBE_DEBUG_TOKEN: ${PROBE_DEBUG_TOKEN:-}
+        healthcheck:
+            test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+            interval: 30s
+            timeout: 5s
+            retries: 3
+            start_period: 10s

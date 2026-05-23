@@ -1,14 +1,30 @@
 {
-    "name": "rqrx-portal",
+    "name": "r2-portal",
+    "description": "R2DEX \u2014 community-run, non-custodial web portal for the R-Squared (RQRX) DEX and EES bridge.",
     "private": true,
-    "version": "0.0.0",
+    "version": "0.2.0",
     "type": "module",
+    "license": "MIT",
+    "homepage": "https://r2dex.io",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/JJrqrx-node/r2-portal"
+    },
+    "engines": {
+        "node": ">=20.0.0",
+        "npm": ">=10.0.0"
+    },
     "scripts": {
         "dev": "vite",
         "build": "tsc -b && vite build",
         "lint": "eslint .",
-        "preview": "vite preview",
-        "typecheck": "tsc --noEmit"
+        "preview": "vite preview --host 0.0.0.0 --port 8080",
+        "typecheck": "tsc --noEmit",
+        "server": "node server/index.mjs",
+        "start": "node server/index.mjs"
+    },
+    "optionalDependencies": {
+        "tsx": "^4.19.0"
     },
     "dependencies": {
         "@babel/runtime": "^7.29.2",
