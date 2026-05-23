@@ -20,9 +20,11 @@
 //
 //   window.addEventListener("r2wallet#initialized", ...)
 //
-// In Phase 1 we only use the extension for read-only sign-in. The extension's
-// `signTransaction` in v0.1.10 only handles transfer ops, so trades, cancels,
-// and bridge ops are guarded at the call sites with a friendly notice.
+// In Phase 2 the extension exposes a generic
+//   window.rsquared.signTransaction({operations: [...], feeAssetId?})
+// that handles any chain op type (transfer, limit_order_create,
+// limit_order_cancel, htlc_create, htlc_redeem, multi-op envelopes for
+// bridge withdraws, etc.) and returns {txId, operationResults, raw}.
 
 export interface R2WalletAccount {
     accountName: string;
@@ -31,6 +33,28 @@ export interface R2WalletAccount {
 
 export type R2WalletEvent = "connect" | "disconnect" | "accountsChanged";
 
+// A chain operation envelope passed to window.rsquared.signTransaction.
+// op_data is the raw chain op payload sans `fee` — the wallet fills it in
+// via set_required_fees after the user approves.
+export interface R2WalletEnvelopeOp {
+    op_name: string;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    op_data: Record<string, any>;
+}
+
+export interface R2WalletSignEnvelope {
+    operations: R2WalletEnvelopeOp[];
+    feeAssetId?: string;
+}
+
+export interface R2WalletSignResult {
+    txId: string | null;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    operationResults: any[] | null;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    raw: any;
+}
+
 export interface R2WalletProvider {
     isR2Wallet?: boolean;
     requestAccounts: () => Promise<R2WalletAccount>;
@@ -38,6 +62,7 @@ export interface R2WalletProvider {
     isConnected: () => boolean;
     on: (event: R2WalletEvent, cb: (...args: unknown[]) => void) => void;
     off: (event: R2WalletEvent, cb: (...args: unknown[]) => void) => void;
+    signTransaction?: (envelope: R2WalletSignEnvelope) => Promise<R2WalletSignResult>;
 }
 
 declare global {
@@ -127,6 +152,29 @@ export async function disconnect(): Promise<void> {
     } catch {
         // ignore — the dapp side has already cleared its session
     }
+}
+
+// --- signTransaction -------------------------------------------------------
+
+// Ask the extension to sign and broadcast a transaction built from one or
+// more chain operations. Requires v0.1.11+ of the R2 Wallet extension. The
+// user is prompted in the popup to approve before broadcast.
+export async function signTransaction(
+    envelope: R2WalletSignEnvelope
+): Promise<R2WalletSignResult> {
+    const provider = getProvider() || (await waitForProvider(2000));
+    if (!provider) {
+        throw new Error(
+            "R2 Wallet extension not detected. Install or unlock it to sign."
+        );
+    }
+    if (typeof provider.signTransaction !== "function") {
+        throw new Error(
+            "R2 Wallet extension is out of date. Update to v0.1.11 or newer to sign transactions from the site."
+        );
+    }
+    const result = await provider.signTransaction(envelope);
+    return result;
 }
 
 // --- Event subscription helpers -------------------------------------------

@@ -7,9 +7,8 @@ import BigNumber from "bignumber.js";
 import type {FullAccount, AssetInfo} from "../lib/chain";
 import {getAssetsByIds, getAccount} from "../lib/chain";
 import type {MarketSnapshot} from "../hooks/useMarket";
-import {fromChainUnits, toChainUnits, transfer} from "../lib/tx";
-import {getSession, getActiveWif} from "../lib/wallet";
-import {ExtensionSigningNotice} from "./ExtensionSigningNotice";
+import {fromChainUnits, toChainUnits, transfer, signerFromSession} from "../lib/tx";
+import {getSession} from "../lib/wallet";
 import {fmtAmount, fmtUSD} from "../lib/format";
 import {formatChainError} from "../lib/chainError";
 
@@ -223,12 +222,6 @@ export function WalletPanel({accountData, snapshot, ethUsd, locked}: Props) {
             setSendError("Wallet locked");
             return;
         }
-        if (session.source === "extension") {
-            setSendError(
-                "Sending from the R2 Wallet extension is coming. Sign in with your brain key to send today."
-            );
-            return;
-        }
         if (!selectedRow) {
             setSendError("Pick an asset");
             return;
@@ -325,13 +318,7 @@ export function WalletPanel({accountData, snapshot, ethUsd, locked}: Props) {
                 amt.toFixed(selectedRow.asset.precision),
                 selectedRow.asset.precision
             );
-            const activeWif = getActiveWif(session);
-            if (!activeWif) {
-                setSendError(
-                    "Sending from the R2 Wallet extension is coming. Sign in with your brain key to send."
-                );
-                return;
-            }
+            const signer = signerFromSession(session);
             const result = await transfer({
                 fromAccountId: session.accountId,
                 toAccountName: name,
@@ -344,7 +331,7 @@ export function WalletPanel({accountData, snapshot, ethUsd, locked}: Props) {
                 // simplicity pay in RQRX always since every account holds
                 // at least some.
                 feeAssetId: "1.3.0",
-                activeWif
+                signer
             });
             setSendOk({txId: result.txId || "(pending)", to: name});
             setAmountInput("");
@@ -552,17 +539,12 @@ export function WalletPanel({accountData, snapshot, ethUsd, locked}: Props) {
                         })()}
                     </label>
 
-                    {session?.source === "extension" && (
-                        <ExtensionSigningNotice feature="Sending" />
-                    )}
-
                     <button
                         type="button"
                         onClick={onSend}
                         disabled={
                             sending ||
                             rows.length === 0 ||
-                            session?.source === "extension" ||
                             recipientStatus.kind === "invalid-format" ||
                             recipientStatus.kind === "not-found" ||
                             recipientStatus.kind === "checking"
