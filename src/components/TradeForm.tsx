@@ -13,9 +13,8 @@ import {useState, useEffect, useMemo} from "react";
 import BigNumber from "bignumber.js";
 import type {MarketSnapshot} from "../hooks/useMarket";
 import type {FullAccount} from "../lib/chain";
-import {createLimitOrder, toChainUnits, fromChainUnits} from "../lib/tx";
-import {getSession, getActiveWif} from "../lib/wallet";
-import {ExtensionSigningNotice} from "./ExtensionSigningNotice";
+import {createLimitOrder, toChainUnits, fromChainUnits, signerFromSession} from "../lib/tx";
+import {getSession} from "../lib/wallet";
 import {fmtUSD, fmtAmount} from "../lib/format";
 import {computeFillForSize, isBookCrossed} from "../lib/fill";
 import {formatChainError} from "../lib/chainError";
@@ -254,12 +253,11 @@ export function TradeForm({
             setErr("Wallet locked");
             return;
         }
-        const activeWif = getActiveWif(session);
-        if (!activeWif) {
-            // Extension-sourced session — trading via extension is Phase 2.
-            setErr(
-                "Trading via the R2 Wallet extension is coming. Sign in with your brain key to trade."
-            );
+        let signer;
+        try {
+            signer = signerFromSession(session);
+        } catch (e) {
+            setErr(e instanceof Error ? e.message : String(e));
             return;
         }
         setBusy(true);
@@ -349,7 +347,7 @@ export function TradeForm({
                 feeAssetId: base.id,
                 expirationISO: expirationIso(30),
                 fillOrKill: false,
-                activeWif
+                signer
             });
             setOkMsg(`${side === "buy" ? "Buy" : "Sell"} order placed.`);
             setUsdAmount("");
@@ -596,16 +594,11 @@ export function TradeForm({
                 })()}
 
                 {(() => {
-                    const s = getSession();
-                    const extensionSession = s?.source === "extension";
                     return (
                         <>
-                            {extensionSession && (
-                                <ExtensionSigningNotice feature="Trading" />
-                            )}
                             <button
                                 type="submit"
-                                disabled={!canSubmit || extensionSession}
+                                disabled={!canSubmit}
                                 className={
                                     "w-full py-2 rounded text-sm font-semibold transition " +
                                     (side === "buy"
@@ -616,13 +609,11 @@ export function TradeForm({
                             >
                                 {busy
                                     ? "Signing & broadcasting…"
-                                    : extensionSession
-                                      ? "Sign in with brain key to trade"
-                                      : locked
-                                        ? "Unlock wallet to trade"
-                                        : side === "buy"
-                                          ? "Place buy limit"
-                                          : "Place sell limit"}
+                                    : locked
+                                      ? "Unlock wallet to trade"
+                                      : side === "buy"
+                                        ? "Place buy limit"
+                                        : "Place sell limit"}
                             </button>
                         </>
                     );

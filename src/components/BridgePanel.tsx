@@ -30,7 +30,7 @@
 
 import {useCallback, useEffect, useState} from "react";
 import {useWallet} from "../hooks/useWallet";
-import {ExtensionSigningNotice} from "./ExtensionSigningNotice";
+
 import {formatChainError} from "../lib/chainError";
 import * as ees from "../lib/bridge/eesClient";
 import * as eth from "../lib/bridge/eth";
@@ -51,7 +51,7 @@ import {
     refreshProviders,
     requestAccounts
 } from "../lib/bridge/walletConnect";
-import {redeemHtlc, toChainUnits, fromChainUnits, createWithdrawTransferAndHtlc} from "../lib/tx";
+import {redeemHtlc, toChainUnits, fromChainUnits, createWithdrawTransferAndHtlc, signerFromSession, type Signer} from "../lib/tx";
 import {findHtlcByHashlock} from "../lib/chain";
 
 // --- constants -------------------------------------------------------------
@@ -191,18 +191,16 @@ export function BridgePanel() {
             job.lockJobs();
             return;
         }
-        // Extension-sourced sessions have no WIF on the page — the bridge
-        // job store needs the active key to encrypt secrets. Phase 2 will
-        // route this through the extension. For now we stay locked and the
-        // BridgePanel render block surfaces a friendly notice instead.
-        if (!session.privKeys?.active) {
-            setJobsUnlocked(false);
-            setJobs([]);
-            job.lockJobs();
-            return;
-        }
+        // Extension-sourced sessions have no WIF on the page. The bridge
+        // job store still needs a stable per-account secret to encrypt
+        // preimages at rest — we derive one deterministically from the
+        // account id + active public key. Brain-key sessions continue to
+        // use the active WIF directly so legacy job blobs unlock cleanly.
+        const jobKey =
+            session.privKeys?.active ||
+            `r2-extension:${session.accountId}:${session.pubkeys.active}`;
         let cancelled = false;
-        job.unlockJobs(session.privKeys.active)
+        job.unlockJobs(jobKey)
             .then(() => {
                 if (cancelled) return;
                 setJobsUnlocked(true);
@@ -370,16 +368,12 @@ export function BridgePanel() {
                     depositGrossWei
                 );
             } else {
-                // Bridge UI is only rendered for brainkey sessions —
-                // extension sessions are filtered out by the render guard
-                // earlier in this component, so privKeys is always present
-                // here at runtime.
                 await runWithdrawStep1(
                     publicJob,
                     secret,
                     settings,
                     session.accountId,
-                    session.privKeys!.active,
+                    signerFromSession(session),
                     ethAddress
                 );
             }
@@ -412,9 +406,10 @@ export function BridgePanel() {
                         settings,
                         picked?.provider ?? null,
                         session?.accountId ?? null,
-                        // Polling only runs after jobsUnlocked, which itself
-                        // requires a brainkey session (see useEffect above).
-                        session?.privKeys?.active ?? null
+                        // Polling needs a signer only for the htlc_redeem
+                        // step on deposit — supply one when we have a
+                        // session, regardless of source.
+                        session ? signerFromSession(session) : null
                     );
                 } catch {
                     // Swallow; the UI will surface real errors when the user
@@ -445,13 +440,7 @@ export function BridgePanel() {
         );
     }
 
-    if (session.source === "extension") {
-        // Bridge jobs encrypt their secrets with the active WIF and HTLC
-        // ops are signed locally — neither is possible through the
-        // extension yet. Show a clear notice instead of letting the panel
-        // try to read session.privKeys.active and crash.
-        return <ExtensionSigningNotice feature="Bridge" variant="block" />;
-    }
+
 
     if (settingsError) {
         return (
@@ -814,15 +803,12 @@ function JobRow({
         setErr(null);
         setActing(true);
         try {
-            // JobRow only renders for sessions that already passed the
-            // brainkey check at the top of BridgePanel, so privKeys is
-            // always defined here at runtime.
             await advanceJob(
                 j,
                 settings,
                 provider,
                 session.accountId,
-                session.privKeys!.active,
+                signerFromSession(session),
                 true // requireUserAction = surface the next user-signed step
             );
         } catch (e) {
@@ -1183,7 +1169,7 @@ async function runWithdrawStep1(
     secret: SecretPair,
     settings: ees.EesSettings,
     fromAccountId: string,
-    activeWif: string,
+    signer: Signer,
     ethAddress: string
 ): Promise<void> {
     // Withdraw lockstep: user locks RQETH in an R-Squared HTLC first,
@@ -1252,7 +1238,7 @@ async function runWithdrawStep1(
         hashlockHex: secret.hashlockHex,
         preimageSize: 32,
         claimPeriodSeconds: settings.withdraw_timelock * 60,
-        activeWif
+        signer
     });
 
     await job.updateJob(j.id, {
@@ -1269,7 +1255,7 @@ async function advanceJob(
     settings: ees.EesSettings,
     provider: Eip1193Provider | null,
     accountId: string | null,
-    activeWif: string | null,
+    signer: Signer | null,
     requireUserAction = false
 ): Promise<void> {
     switch (j.phase) {
@@ -1313,7 +1299,7 @@ async function advanceJob(
         }
         case "deposit:rsq_htlc_ready": {
             if (!requireUserAction) return;
-            if (!accountId || !activeWif) return;
+            if (!accountId || !signer) return;
             const secret = job.getJobSecret(j.id);
             if (!secret) {
                 await job.updateJob(j.id, {
@@ -1346,7 +1332,7 @@ async function advanceJob(
                 redeemerAccountId: accountId,
                 preimageHex: secret.preimageHex,
                 feeAssetId: RQETH_ASSET_ID,
-                activeWif
+                signer
             });
             await job.updateJob(j.id, {
                 phase: "deposit:rsq_redeem_pending"
