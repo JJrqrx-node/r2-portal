@@ -268,6 +268,29 @@ export async function getAccount(
     return raw?.[0] || null;
 }
 
+// Batch variant — used to resolve ["1.2.x", ...] -> [{id,name}, ...] for the
+// brain-key sign-in flow where we don't know the account name yet.
+export async function getAccountsByIds(
+    ids: string[]
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+): Promise<Array<any | null>> {
+    if (!ids.length) return [];
+    const raw = await dbApi().exec("get_accounts", [ids]);
+    return Array.isArray(raw) ? raw : [];
+}
+
+// Look up every account that uses any of the given public keys in its active
+// or owner authority. Returns one array per pubkey, each containing 1.2.x
+// account ids. Used by brain-key sign-in to find the account without asking
+// the user for the name.
+export async function getKeyReferences(
+    pubkeys: string[]
+): Promise<string[][]> {
+    if (!pubkeys.length) return [];
+    const raw = await dbApi().exec("get_key_references", [pubkeys]);
+    return Array.isArray(raw) ? raw : [];
+}
+
 // --- Broadcast ------------------------------------------------------------
 
 export function broadcastTransaction(

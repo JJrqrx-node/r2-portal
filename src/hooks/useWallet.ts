@@ -16,6 +16,7 @@ import {
     onSessionChange,
     signOut as walletSignOut,
     unlockWithBrainKey,
+    unlockWithBrainKeyNoName,
     unlockWithExtension,
     unlockWithPassphrase
 } from "../lib/wallet";
@@ -32,6 +33,10 @@ export interface WalletState {
     extensionAvailable: boolean;
     loginWithBrainKey: (
         accountName: string,
+        brainkey: string,
+        persistWithPassphrase?: string
+    ) => Promise<void>;
+    loginWithBrainKeyNoName: (
         brainkey: string,
         persistWithPassphrase?: string
     ) => Promise<void>;
@@ -104,6 +109,17 @@ export function useWallet(): WalletState {
         []
     );
 
+    const loginWithBrainKeyNoName = useCallback(
+        async (brainkey: string, persistWithPassphrase?: string) => {
+            await unlockWithBrainKeyNoName(brainkey, persistWithPassphrase);
+            setSession(getSession());
+            setStoredWalletName(
+                hasStoredWallet() ? getStoredWalletName() : null
+            );
+        },
+        []
+    );
+
     const loginWithPassphrase = useCallback(async (passphrase: string) => {
         await unlockWithPassphrase(passphrase);
         setSession(getSession());
@@ -128,6 +144,7 @@ export function useWallet(): WalletState {
         storedWalletName,
         extensionAvailable,
         loginWithBrainKey,
+        loginWithBrainKeyNoName,
         loginWithPassphrase,
         loginWithExtension,
         lock,

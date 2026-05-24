@@ -11,7 +11,7 @@
 
 import {PrivateKey, key as keyUtils} from "@r-squared/rsquared-js";
 import {sha256} from "./hash";
-import {getAccount} from "./chain";
+import {getAccount, getAccountsByIds, getKeyReferences} from "./chain";
 import {requestAccounts as r2RequestAccounts, disconnect as r2Disconnect} from "./r2wallet";
 import {
     clearStoredWallet,
@@ -229,6 +229,132 @@ export async function unlockWithBrainKey(
     persistWithPassphrase?: string
 ): Promise<UnlockedSession> {
     const built = await buildSessionFromBrainKey(accountName, brainkey);
+    if (persistWithPassphrase) {
+        await encryptAndStore(built.name, brainkey.trim(), persistWithPassphrase);
+    }
+    session = built;
+    emit();
+    return session;
+}
+
+// --- Brain-key sign-in WITHOUT an account name ----------------------------
+
+// Thrown when the brain key resolves to more than one account so the UI can
+// render a picker without us having to round-trip another query.
+export class MultipleAccountsForBrainKey extends Error {
+    accounts: Array<{id: string; name: string}>;
+    constructor(accounts: Array<{id: string; name: string}>) {
+        super(
+            `Brain key is authorized on ${accounts.length} accounts. Pick one to sign in.`
+        );
+        this.name = "MultipleAccountsForBrainKey";
+        this.accounts = accounts;
+    }
+}
+
+// Resolve a brain key to its on-chain account(s) WITHOUT the user typing a
+// name. For each sequence we derive the active+owner pubkeys, then call
+// get_key_references on chain to see which accounts use them. Returns the
+// first sequence that resolves to >=1 account, together with the candidate
+// account ids.
+async function resolveBrainKeyToAccounts(brainkey: string): Promise<{
+    seq: number;
+    derived: ReturnType<typeof deriveAtSequence>;
+    accountIds: string[];
+}> {
+    if (!brainkey || brainkey.trim().split(/\s+/).length < 2) {
+        throw new Error("Brain key must be a phrase of multiple words");
+    }
+    for (let seq = 0; seq < MAX_SEQ_TRIES; seq++) {
+        const k = deriveAtSequence(brainkey, seq);
+        const refs = await getKeyReferences([k.active.pub, k.owner.pub]);
+        // refs = [[ids for active.pub], [ids for owner.pub]] — merge + dedupe.
+        const ids = new Set<string>();
+        for (const arr of refs) for (const id of arr || []) ids.add(id);
+        if (ids.size > 0) {
+            return {seq, derived: k, accountIds: Array.from(ids)};
+        }
+    }
+    throw new Error(
+        "Brain key is not authorized on any account. Double-check the words and try again."
+    );
+}
+
+// Build a session from a brain key when the user did NOT supply an account
+// name. Looks the account(s) up via get_key_references. Throws
+// MultipleAccountsForBrainKey if the same key is on multiple accounts so the
+// UI can offer a picker; the caller then re-enters via unlockWithBrainKey()
+// with the chosen name.
+async function buildSessionFromBrainKeyNoName(
+    brainkey: string
+): Promise<UnlockedSession> {
+    const {derived, accountIds} = await resolveBrainKeyToAccounts(brainkey);
+
+    // Fetch account objects so we have names + can pick the right keys.
+    const accounts = await getAccountsByIds(accountIds);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const valid: any[] = accounts.filter(a => a && a.name);
+
+    if (valid.length === 0) {
+        throw new Error(
+            "Brain key resolved to account ids but the chain returned no account data. Try again."
+        );
+    }
+
+    if (valid.length > 1) {
+        throw new MultipleAccountsForBrainKey(
+            valid.map(a => ({id: a.id, name: a.name}))
+        );
+    }
+
+    const acc = valid[0];
+    let chosen: ReturnType<typeof deriveAtSequence> = derived;
+
+    // Confirm derived.active.pub is actually in active or owner. (If only
+    // owner matched, swap so privKeys.active is meaningful.) Build the set of
+    // on-chain pubkeys for this account.
+    const onchain = new Set<string>();
+    for (const auth of [acc.active, acc.owner] as Array<{
+        key_auths: [string, number][];
+    }>) {
+        if (!auth) continue;
+        for (const [pk] of auth.key_auths) onchain.add(pk);
+    }
+    if (!onchain.has(chosen.active.pub) && onchain.has(chosen.owner.pub)) {
+        // Only owner matched at this sequence. Use the owner key as the
+        // signing key (matches buildSessionFromBrainKey behaviour where the
+        // owner pubkey is also a valid match).
+        chosen = {
+            active: chosen.owner,
+            owner: chosen.owner,
+            memo: chosen.owner
+        };
+    }
+
+    return {
+        name: acc.name,
+        accountId: acc.id,
+        pubkeys: {
+            active: chosen.active.pub,
+            owner: chosen.owner.pub,
+            memo: chosen.memo.pub
+        },
+        privKeys: {
+            active: chosen.active.wif,
+            owner: chosen.owner.wif,
+            memo: chosen.memo.wif
+        },
+        source: "brainkey"
+    };
+}
+
+// Public: paste a brain key, NO account name. Resolves the account(s) via
+// get_key_references and unlocks if there's exactly one.
+export async function unlockWithBrainKeyNoName(
+    brainkey: string,
+    persistWithPassphrase?: string
+): Promise<UnlockedSession> {
+    const built = await buildSessionFromBrainKeyNoName(brainkey);
     if (persistWithPassphrase) {
         await encryptAndStore(built.name, brainkey.trim(), persistWithPassphrase);
     }

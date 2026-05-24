@@ -9,6 +9,7 @@
 
 import {useState} from "react";
 import {useWallet} from "../hooks/useWallet";
+import {MultipleAccountsForBrainKey} from "../lib/wallet";
 import {SignupPanel} from "./SignupPanel";
 
 type Tab = "signin" | "create" | "extension";
@@ -21,6 +22,7 @@ export function LoginPanel() {
         storedWalletName,
         extensionAvailable,
         loginWithBrainKey,
+        loginWithBrainKeyNoName,
         loginWithPassphrase,
         loginWithExtension,
         lock,
@@ -106,6 +108,7 @@ export function LoginPanel() {
     return (
         <FreshPanel
             loginWithBrainKey={loginWithBrainKey}
+            loginWithBrainKeyNoName={loginWithBrainKeyNoName}
             loginWithExtension={loginWithExtension}
             extensionAvailable={extensionAvailable}
         />
@@ -206,6 +209,7 @@ function ReturningPanel({
 
 function FreshPanel({
     loginWithBrainKey,
+    loginWithBrainKeyNoName,
     loginWithExtension,
     extensionAvailable
 }: {
@@ -214,11 +218,14 @@ function FreshPanel({
         brainkey: string,
         persistWithPassphrase?: string
     ) => Promise<void>;
+    loginWithBrainKeyNoName: (
+        brainkey: string,
+        persistWithPassphrase?: string
+    ) => Promise<void>;
     loginWithExtension: () => Promise<void>;
     extensionAvailable: boolean;
 }) {
     const [tab, setTab] = useState<Tab>("create");
-    const [name, setName] = useState("");
     const [brainkey, setBrainkey] = useState("");
     const [remember, setRemember] = useState(true);
     const [passphrase, setPassphrase] = useState("");
@@ -227,6 +234,11 @@ function FreshPanel({
     const [err, setErr] = useState<string | null>(null);
     const [extBusy, setExtBusy] = useState(false);
     const [extErr, setExtErr] = useState<string | null>(null);
+    // When the brain key is authorized on multiple accounts, surface a picker
+    // instead of guessing.
+    const [accountChoices, setAccountChoices] = useState<
+        Array<{id: string; name: string}> | null
+    >(null);
 
     const connectExtension = async () => {
         setExtErr(null);
@@ -243,6 +255,7 @@ function FreshPanel({
     const submit = async (e: React.FormEvent) => {
         e.preventDefault();
         setErr(null);
+        setAccountChoices(null);
 
         if (remember) {
             if (passphrase.length < 8) {
@@ -257,14 +270,37 @@ function FreshPanel({
 
         setBusy(true);
         try {
-            await loginWithBrainKey(
-                name.trim(),
+            await loginWithBrainKeyNoName(
                 brainkey,
                 remember ? passphrase : undefined
             );
             setBrainkey("");
             setPassphrase("");
             setPassphrase2("");
+        } catch (e) {
+            if (e instanceof MultipleAccountsForBrainKey) {
+                setAccountChoices(e.accounts);
+            } else {
+                setErr(e instanceof Error ? e.message : "failed");
+            }
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const pickAccount = async (chosenName: string) => {
+        setErr(null);
+        setBusy(true);
+        try {
+            await loginWithBrainKey(
+                chosenName,
+                brainkey,
+                remember ? passphrase : undefined
+            );
+            setBrainkey("");
+            setPassphrase("");
+            setPassphrase2("");
+            setAccountChoices(null);
         } catch (e) {
             setErr(e instanceof Error ? e.message : "failed");
         } finally {
@@ -310,14 +346,6 @@ function FreshPanel({
             {tab === "signin" && (
                 <>
                     <form onSubmit={submit} className="space-y-2">
-                        <input
-                            autoComplete="off"
-                            spellCheck={false}
-                            value={name}
-                            onChange={e => setName(e.target.value)}
-                            placeholder="account name"
-                            className="w-full bg-bg-base border border-bg-border rounded px-2 py-1.5 text-sm font-mono text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent-primary"
-                        />
                         <textarea
                             autoComplete="off"
                             spellCheck={false}
@@ -326,6 +354,7 @@ function FreshPanel({
                             placeholder="brain key — 16 words separated by spaces"
                             rows={4}
                             className="w-full bg-bg-base border border-bg-border rounded px-2 py-1.5 text-xs font-mono text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent-primary"
+                            autoFocus
                         />
 
                         <label className="flex items-start gap-2 text-[11px] text-text-secondary cursor-pointer select-none pt-1">
@@ -366,12 +395,37 @@ function FreshPanel({
 
                         <button
                             type="submit"
-                            disabled={busy || !name || !brainkey}
+                            disabled={busy || !brainkey}
                             className="w-full bg-accent-primary text-bg-base font-semibold py-1.5 rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed hover:bg-emerald-400"
                         >
                             {busy ? "Verifying on chain…" : "Sign in"}
                         </button>
                     </form>
+
+                    {accountChoices && accountChoices.length > 0 && (
+                        <div className="mt-3 border border-bg-border rounded p-2 bg-bg-base">
+                            <div className="text-text-secondary text-[11px] mb-2">
+                                This brain key is authorized on multiple
+                                accounts. Pick one to sign in.
+                            </div>
+                            <div className="space-y-1">
+                                {accountChoices.map(a => (
+                                    <button
+                                        key={a.id}
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => pickAccount(a.name)}
+                                        className="w-full text-left px-2 py-1.5 rounded text-xs font-mono text-text-primary hover:bg-accent-primary/10 hover:text-accent-primary disabled:opacity-50 disabled:cursor-not-allowed flex justify-between items-center"
+                                    >
+                                        <span>{a.name}</span>
+                                        <span className="text-text-muted text-[10px]">
+                                            {a.id}
+                                        </span>
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    )}
 
                     {err && (
                         <div className="text-accent-ask text-xs font-mono mt-2 break-words">
