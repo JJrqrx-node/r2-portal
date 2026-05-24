@@ -53,6 +53,15 @@ const TURNSTILE_VERIFY_URL =
 // directly without prompting users to visit r2dex.io.
 const EXTENSION_KEY = process.env.EXTENSION_KEY || "";
 
+// Operational kill switch. When SIGNUPS_PAUSED is set to a truthy value
+// ("1", "true", "yes") the registrar refuses ALL signups with HTTP 503
+// before touching the chain. Flip this in Vercel env vars to stop a drain
+// in progress in seconds without redeploying.
+function signupsPaused(): boolean {
+    const v = (process.env.SIGNUPS_PAUSED || "").toLowerCase().trim();
+    return v === "1" || v === "true" || v === "yes" || v === "on";
+}
+
 function constantTimeEqual(a: string, b: string): boolean {
     if (typeof a !== "string" || typeof b !== "string") return false;
     if (a.length !== b.length) return false;
@@ -243,22 +252,54 @@ interface Bucket {
     count: number;
     resetAt: number;
 }
+// Per-IP token bucket. In-memory — per function instance — fine for v1.
+// Vercel may spin up multiple instances; an attacker hitting different
+// regions could 2x or 3x these caps. The global daily cap below catches
+// that case.
 const buckets = new Map<string, Bucket>();
 const WINDOW_MS = 60 * 60 * 1000;
-const MAX_PER_WINDOW = 5;
+const MAX_PER_WINDOW_WEB = 5; // Turnstile-verified human
+const MAX_PER_WINDOW_EXT = 2; // extension-bypass — tighter, no human check
 
-function rateLimit(ip: string): {ok: boolean; resetIn: number} {
+function rateLimit(
+    ip: string,
+    isExt: boolean
+): {ok: boolean; resetIn: number} {
     const now = Date.now();
-    const b = buckets.get(ip);
+    const key = (isExt ? "ext:" : "web:") + ip;
+    const cap = isExt ? MAX_PER_WINDOW_EXT : MAX_PER_WINDOW_WEB;
+    const b = buckets.get(key);
     if (!b || b.resetAt < now) {
-        buckets.set(ip, {count: 1, resetAt: now + WINDOW_MS});
+        buckets.set(key, {count: 1, resetAt: now + WINDOW_MS});
         return {ok: true, resetIn: 0};
     }
-    if (b.count >= MAX_PER_WINDOW) {
+    if (b.count >= cap) {
         return {ok: false, resetIn: Math.ceil((b.resetAt - now) / 1000)};
     }
     b.count += 1;
     return {ok: true, resetIn: 0};
+}
+
+// Per-instance global signup ceiling. Catches the "many IPs, one botnet"
+// case where per-IP limits don't fire. Default 50/day per function
+// instance; tunable via env. With ~1.93 RQRX per signup this caps the
+// blast radius of any single instance to ~100 RQRX/day.
+const GLOBAL_WINDOW_MS = 24 * 60 * 60 * 1000;
+const GLOBAL_MAX = Number(process.env.GLOBAL_SIGNUPS_PER_DAY || 50);
+let globalCount = 0;
+let globalResetAt = 0;
+
+function globalRateLimit(): {ok: boolean; remaining: number} {
+    const now = Date.now();
+    if (globalResetAt < now) {
+        globalResetAt = now + GLOBAL_WINDOW_MS;
+        globalCount = 0;
+    }
+    if (globalCount >= GLOBAL_MAX) {
+        return {ok: false, remaining: 0};
+    }
+    globalCount += 1;
+    return {ok: true, remaining: GLOBAL_MAX - globalCount};
 }
 
 // --- Handler --------------------------------------------------------------
@@ -294,15 +335,63 @@ export default async function handler(
         return;
     }
 
+    // Operational kill switch. Flip SIGNUPS_PAUSED in Vercel env to stop a
+    // drain in seconds without a redeploy.
+    if (signupsPaused()) {
+        res.status(503).json({
+            ok: false,
+            error: "Signups are temporarily paused. Please try again later."
+        });
+        return;
+    }
+
     const xff = req.headers["x-forwarded-for"];
     const ip = (Array.isArray(xff) ? xff[0] : xff || "anon")
         .split(",")[0]
         .trim();
-    const rl = rateLimit(ip);
+
+    // Detect trusted-extension path BEFORE rate-limiting so we can apply the
+    // tighter extension cap. (Validation of the body keys still happens
+    // below — we only need to know if the caller presented the key.)
+    const headerKeyRaw0 = req.headers["x-extension-key"];
+    const headerKey0 = Array.isArray(headerKeyRaw0)
+        ? headerKeyRaw0[0] || ""
+        : headerKeyRaw0 || "";
+    let bodyKey0 = "";
+    try {
+        if (req.body && typeof req.body === "object") {
+            bodyKey0 = String(
+                (req.body as Record<string, unknown>).extension_key || ""
+            );
+        } else if (typeof req.body === "string" && req.body.length > 0) {
+            const parsed = JSON.parse(req.body) as Record<string, unknown>;
+            bodyKey0 = String(parsed.extension_key || "");
+        }
+    } catch {
+        // body parse error — fall through; main handler will re-check.
+    }
+    const presentedKey0 = String(headerKey0 || bodyKey0).trim();
+    const isExtRequest =
+        EXTENSION_KEY.length > 0 &&
+        presentedKey0.length > 0 &&
+        constantTimeEqual(presentedKey0, EXTENSION_KEY);
+
+    const rl = rateLimit(ip, isExtRequest);
     if (!rl.ok) {
         res.status(429).json({
             ok: false,
             error: `rate limited; try again in ${rl.resetIn}s`
+        });
+        return;
+    }
+
+    // Global per-instance daily ceiling — catches distributed (many-IP)
+    // attacks where per-IP limits don't fire.
+    const grl = globalRateLimit();
+    if (!grl.ok) {
+        res.status(429).json({
+            ok: false,
+            error: "daily signup capacity reached; please try again tomorrow"
         });
         return;
     }
